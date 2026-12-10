@@ -1,0 +1,130 @@
+name: Build & Release Volna (macOS / iOS / Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apple:
+    name: macOS & iOS (arm64)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 for CoreML VocalModel
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache CoreML VocalModel
+        id: vocal-cache
+        uses: actions/cache@v4
+        with:
+          path: apple/Sources/Volna/Resources/VocalModel
+          key: vocal-model-kim-v2
+
+      - name: Convert UVR Kim Vocal 2 to CoreML (if not cached)
+        if: steps.vocal-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          VENV="$RUNNER_TEMP/vocal-venv" python3 -m venv "$RUNNER_TEMP/vocal-venv"
+          "$RUNNER_TEMP/vocal-venv/bin/pip" install -q --upgrade pip
+          "$RUNNER_TEMP/vocal-venv/bin/pip" install -q onnx onnxruntime onnx2torch coremltools==8.3.0 'numpy<2.1'
+          "$RUNNER_TEMP/vocal-venv/bin/pip" install -q --force-reinstall --no-deps torch==2.5.0 torchvision==0.20.0 --index-url https://download.pytorch.org/whl/cpu
+          mkdir -p "$RUNNER_TEMP/mdx/out"
+          curl -sSL -o "$RUNNER_TEMP/mdx/Kim_Vocal_2.onnx" "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx"
+          "$RUNNER_TEMP/vocal-venv/bin/python" apple/tools/convert_vocal_model.py "$RUNNER_TEMP/mdx/Kim_Vocal_2.onnx" "$RUNNER_TEMP/mdx/out"
+          cp -R "$RUNNER_TEMP/mdx/out/VocalModel.mlpackage" apple/Sources/Volna/Resources/VocalModel
+
+      - name: Build macOS Volna.app (Release)
+        working-directory: apple
+        run: |
+          bash build-mac.sh release
+          ditto -c -k --sequesterRsrc --keepParent build/Volna.app build/Volna-macOS-arm64.zip
+          hdiutil create -volname "Волна" -srcfolder build/Volna.app -ov -format UDZO build/Volna-macOS-arm64.dmg
+
+      - name: Build iOS Volna-iOS.ipa (Unsigned for SideStore / AltStore)
+        working-directory: apple
+        run: |
+          bash build-ios.sh release
+
+      - name: Upload Apple Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: volna-apple
+          path: |
+            apple/build/Volna-macOS-arm64.dmg
+            apple/build/Volna-macOS-arm64.zip
+            apple/build/Volna-iOS.ipa
+
+  build-windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "windows -> target"
+
+      - name: Build Volna Windows (Release)
+        working-directory: windows
+        shell: pwsh
+        run: |
+          cargo build --release --features tauri/custom-protocol
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/volna.exe dist/volna.exe
+          $loader = Get-ChildItem -Path target/release -Recurse -Filter "WebView2Loader.dll" |
+            Where-Object { $_.FullName -match "[\\/]x64[\\/]" } |
+            Select-Object -First 1
+          if (-not $loader) {
+            $loader = Get-ChildItem -Path target/release -Recurse -Filter "WebView2Loader.dll" |
+              Where-Object { $_.FullName -notmatch "arm64|[\\/]x86[\\/]" } |
+              Select-Object -First 1
+          }
+          if (-not $loader) {
+            throw "WebView2Loader.dll not found in target/release"
+          }
+          Copy-Item $loader.FullName dist/WebView2Loader.dll
+          Compress-Archive -Path dist/volna.exe, dist/WebView2Loader.dll -DestinationPath dist/Volna-Windows-x64.zip -Force
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: volna-windows
+          path: |
+            windows/dist/volna.exe
+            windows/dist/WebView2Loader.dll
+            windows/dist/Volna-Windows-x64.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-apple, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create / Upload GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/Volna-macOS-arm64.dmg
+            release-assets/Volna-macOS-arm64.zip
+            release-assets/Volna-iOS.ipa
+            release-assets/volna.exe
+            release-assets/WebView2Loader.dll
+            release-assets/Volna-Windows-x64.zip

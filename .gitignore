@@ -1,13 +1,19 @@
 .DS_Store
-/.build
-/Packages
+.build/
+apple/.build/
+apple/build/
+apple/Packages/
 xcuserdata/
 DerivedData/
 .swiftpm/configuration/registries.json
 .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
 .netrc
-/xtool
+apple/xtool/
 *.ipa
+*.dmg
 /SideStore-Madeira-Kit
-# Vocal model weights (no stated license); built by tools/convert_vocal_model.sh
-/Sources/Volna/Resources/VocalModel
+# Vocal model weights (no stated license); built by apple/tools/convert_vocal_model.sh
+apple/Sources/Volna/Resources/VocalModel
+# Windows Rust/Tauri build output
+windows/target/
+windows/build-release*.log

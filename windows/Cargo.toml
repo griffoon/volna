@@ -1,0 +1,42 @@
+[package]
+name = "volna"
+version = "0.13.0"
+description = "Волна — Yandex Music client for Windows"
+authors = ["griffoonchik"]
+license = "MIT"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "time", "sync"] }
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
+keyring = { version = "3", features = ["windows-native"] }
+hmac = "0.12"
+sha2 = "0.10"
+md-5 = "0.10"
+aes = "0.8"
+ctr = "0.9"
+base64 = "0.22"
+hex = "0.4"
+cpal = "0.15"
+rustfft = "6"
+souvlaki = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-20"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

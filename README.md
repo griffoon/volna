@@ -2,9 +2,25 @@
 
 # В О Л Н А
 
-**Клиент Яндекс Музыки для iPhone. Только музыка, без лишнего.**
+**Клиент Яндекс Музыки для macOS, iOS и Windows. Только музыка, без лишнего.**
 
-SwiftUI · Liquid Glass · iOS 26+ · тёмный терминальный стиль
+SwiftUI (macOS & iOS 26+) · Metal · Liquid Glass · Rust + Tauri 2 (Windows) · тёмный терминальный стиль
+
+## Структура монорепозитория
+
+| Папка | Платформы | Стек |
+|---|---|---|
+| [`apple/`](apple/) | **macOS** (нативно) и **iOS** | Swift 6, SwiftUI, Metal, AVPlayer, Core ML |
+| [`windows/`](windows/) | **Windows** | Rust, Tauri 2, WebGL2 |
+| [`docs/`](docs/) | Сайт и документация | GitHub Pages |
+
+### Быстрый запуск на macOS
+
+```bash
+cd apple
+bash build-mac.sh
+open build/Volna.app
+```
 
 ![iOS 26+](https://img.shields.io/badge/iOS-26%2B-000?logo=apple)
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
