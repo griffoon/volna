@@ -45,7 +45,7 @@ let package = Package(
         .executableTarget(
             name: "VolnaIOS",
             dependencies: ["Volna"],
-            swiftSettings: [.swiftLanguageMode(.v5), .unsafeFlags(["-parse-as-library"])]
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
 )

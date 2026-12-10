@@ -1,6 +1,6 @@
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) && !VOLNA_IOS_EXEC
 @main
 #endif
 public struct VolnaApp: App {

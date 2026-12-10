@@ -9,7 +9,14 @@ IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 TRIPLE="arm64-apple-ios26.0"
 
 echo "> Building VolnaIOS ($CONFIG) for $TRIPLE..."
-swift build ${SWIFT_BUILD_FLAGS:-} --sdk "$IOS_SDK" --triple "$TRIPLE" --configuration "$CONFIG" --product VolnaIOS
+swift build ${SWIFT_BUILD_FLAGS:-} \
+    --sdk "$IOS_SDK" \
+    --triple "$TRIPLE" \
+    --configuration "$CONFIG" \
+    --product VolnaIOS \
+    -Xswiftc -DVOLNA_IOS_EXEC \
+    -Xcc -isysroot -Xcc "$IOS_SDK" \
+    -Xlinker -syslibroot -Xlinker "$IOS_SDK"
 
 BIN_DIR="$(swift build ${SWIFT_BUILD_FLAGS:-} --sdk "$IOS_SDK" --triple "$TRIPLE" --configuration "$CONFIG" --show-bin-path)"
 STAGE_DIR="build/ios-stage"
@@ -26,7 +33,6 @@ if [ -d "Sources/Volna/Resources/VocalModel" ]; then
     cp -R "Sources/Volna/Resources/VocalModel" "$PAYLOAD_APP/VocalModel"
 fi
 
-# Resolve Info.plist placeholders used by Xcode/xtool
 sed \
     -e 's/$(EXECUTABLE_NAME)/Volna/g' \
     -e 's/$(PRODUCT_BUNDLE_IDENTIFIER)/com.griffoon.volna/g' \
