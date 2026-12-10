@@ -47,7 +47,7 @@ fn on_event(app: &AppHandle, event: MediaControlEvent) {
         MediaControlEvent::Pause | MediaControlEvent::Stop => Ok(player.set_playing(false)),
         MediaControlEvent::Toggle => Ok(player.set_playing(!player.is_playing())),
         MediaControlEvent::Next => app.emit("media-next", ()).map_err(|e| e.to_string()),
-        MediaControlEvent::Previous => player.seek(0.0),
+        MediaControlEvent::Previous => app.emit("media-previous", ()).map_err(|e| e.to_string()),
         MediaControlEvent::SetPosition(MediaPosition(position)) => player.seek(position.as_secs_f64()),
         _ => Ok(()),
     };
@@ -76,6 +76,12 @@ pub fn media_update(
         duration: Some(Duration::from_millis(duration_ms)),
     });
     result.map_err(|e| format!("{e:?}"))
+}
+
+pub fn clear(app: &AppHandle) {
+    if let Some(media) = app.try_state::<Media>() {
+        let _ = lock(&media).set_metadata(MediaMetadata::default());
+    }
 }
 
 /// Keeps the flyout's play state and position in step with the player, without spamming it:

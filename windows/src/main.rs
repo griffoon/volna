@@ -4,6 +4,7 @@ mod analysis;
 mod api;
 mod auth;
 mod catalog;
+mod collection;
 mod eq;
 mod extras;
 mod feed;
@@ -23,7 +24,34 @@ use std::sync::Mutex;
 
 use auth::Session;
 use player::Player;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Size};
+
+#[derive(Default)]
+struct SavedWindowRect(Mutex<Option<WindowMode>>);
+
+#[derive(Clone, Copy)]
+struct WindowMode {
+    position: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    maximized: bool,
+    fullscreen: bool,
+    sidebar_hidden: bool,
+}
+
+impl WindowMode {
+    fn restore(self, window: &tauri::WebviewWindow) -> tauri::Result<()> {
+        window.set_max_size(None::<Size>)?;
+        let min_width = if self.sidebar_hidden { 492.0 } else { 726.0 };
+        window.set_min_size(Some(Size::Logical(LogicalSize::new(min_width, 600.0))))?;
+        window.set_always_on_top(false)?;
+        window.set_decorations(true)?;
+        window.set_size(self.size)?;
+        window.set_position(self.position)?;
+        if self.maximized { window.maximize()?; }
+        if self.fullscreen { window.set_fullscreen(true)?; }
+        Ok(())
+    }
+}
 
 #[tauri::command]
 async fn current_session() -> Result<Option<Session>, String> {
@@ -40,6 +68,9 @@ struct Prepared {
 
 #[derive(Default)]
 struct Preloaded(Mutex<Option<Prepared>>);
+
+#[derive(Default)]
+struct PlaybackRequests(Mutex<(u64, u64)>);
 
 /// Stream link plus the audio itself: a decrypted temp file, or the bytes of a direct link.
 async fn prepare(track_id: &str, quality: &str) -> Result<(stream::StreamSource, player::Source), String> {
@@ -60,7 +91,13 @@ fn lock_preloaded(app: &AppHandle) -> std::sync::MutexGuard<'_, Option<Prepared>
 
 /// Resolves the stream (or takes the preloaded one), loads it into the player and starts it.
 #[tauri::command]
-async fn play_track(app: AppHandle, track_id: String, quality: String) -> Result<stream::StreamSource, String> {
+async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seconds: Option<f64>) -> Result<stream::StreamSource, String> {
+    let requests = app.state::<PlaybackRequests>();
+    let ticket = {
+        let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+        ids.0 += 1;
+        ids.0
+    };
     let ready = {
         let mut slot = lock_preloaded(&app);
         match slot.take() {
@@ -75,7 +112,9 @@ async fn play_track(app: AppHandle, track_id: String, quality: String) -> Result
         Some(prepared) => (prepared.source, prepared.input),
         None => prepare(&track_id, &quality).await?,
     };
-    app.state::<Player>().load(input.clone())?;
+    let ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+    if ids.0 != ticket { return Err("Трек уже сменился".into()); }
+    app.state::<Player>().load(input.clone(), fade_seconds.unwrap_or(0.0))?;
     vocals::track_changed(&app, input);
     Ok(source)
 }
@@ -83,10 +122,18 @@ async fn play_track(app: AppHandle, track_id: String, quality: String) -> Result
 /// Gets the next track ready while this one plays (PlayerEngine.preloadNext).
 #[tauri::command]
 async fn preload_track(app: AppHandle, track_id: String, quality: String) -> Result<(), String> {
+    let requests = app.state::<PlaybackRequests>();
+    let ticket = {
+        let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+        ids.1 += 1;
+        ids.1
+    };
     if lock_preloaded(&app).as_ref().is_some_and(|p| p.track_id == track_id && p.quality == quality) {
         return Ok(());
     }
     let (source, input) = prepare(&track_id, &quality).await?;
+    let ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+    if ids.1 != ticket { return Ok(()); }
     *lock_preloaded(&app) = Some(Prepared { track_id, quality, source, input });
     Ok(())
 }
@@ -136,6 +183,11 @@ fn set_eq(app: AppHandle, gains: Vec<f32>) {
 }
 
 #[tauri::command]
+fn set_normalization_gain(app: AppHandle, gain: f32) {
+    app.state::<Player>().set_normalization_gain(gain);
+}
+
+#[tauri::command]
 fn set_volume(app: AppHandle, volume: f32) {
     app.state::<Player>().set_volume(volume);
 }
@@ -163,14 +215,112 @@ async fn start_login(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn auth_url() -> String {
+    auth::auth_url().to_owned()
+}
+
+#[tauri::command]
+fn open_auth_browser() -> Result<(), String> {
+    extras::open_url(auth::auth_url().to_owned())
+}
+
+#[tauri::command]
+async fn set_mini_player(app: AppHandle, enable: bool, floating: bool, sidebar_hidden: bool) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("Окно не найдено")?;
+    let state = app.state::<SavedWindowRect>();
+    let mut saved = state.0.lock().unwrap_or_else(|p| p.into_inner());
+    let mut change = || -> tauri::Result<()> {
+        if enable && saved.is_none() {
+            let fullscreen = window.is_fullscreen()?;
+            let maximized = window.is_maximized()?;
+            if fullscreen { window.set_fullscreen(false)?; }
+            if maximized { window.unmaximize()?; }
+            let previous = WindowMode {
+                position: window.outer_position()?, size: window.inner_size()?,
+                maximized, fullscreen, sidebar_hidden,
+            };
+            *saved = Some(previous);
+            let mini = LogicalSize::new(264.0, 264.0);
+            window.set_decorations(false)?;
+            window.set_min_size(Some(Size::Logical(mini)))?;
+            window.set_max_size(Some(Size::Logical(mini)))?;
+            window.set_size(mini)?;
+            let scale = window.scale_factor()?;
+            let pos = previous.position.to_logical::<f64>(scale);
+            let width = previous.size.to_logical::<f64>(scale).width;
+            window.set_position(LogicalPosition::new(pos.x + width - mini.width, pos.y))?;
+            window.set_always_on_top(floating)?;
+        } else if !enable {
+            if let Some(previous) = *saved {
+                previous.restore(&window)?;
+                *saved = None;
+            }
+        }
+        Ok(())
+    };
+    if let Err(error) = change() {
+        if enable {
+            if let Some(previous) = *saved {
+                if previous.restore(&window).is_ok() { *saved = None; }
+            }
+        }
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_mini_floating(app: AppHandle, floating: bool) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("Окно не найдено")?;
+    window.set_always_on_top(floating).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn resize_window_delta(app: AppHandle, delta_w: f64, min_w: f64) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("Окно не найдено")?;
+    if window.is_fullscreen().unwrap_or(false) || window.is_maximized().unwrap_or(false) {
+        return Ok(());
+    }
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let current = window
+        .inner_size()
+        .map(|s| s.to_logical::<f64>(scale))
+        .unwrap_or(LogicalSize::new(1180.0, 760.0));
+    if delta_w < 0.0 {
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(min_w, 600.0))));
+    }
+    let target_w = (current.width + delta_w).max(min_w);
+    let _ = window.set_size(Size::Logical(LogicalSize::new(target_w, current.height)));
+    if delta_w > 0.0 {
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(min_w, 600.0))));
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle) {
     tray::quit(&app);
 }
 
 #[tauri::command]
-fn logout(app: AppHandle) -> Result<(), String> {
+async fn logout(app: AppHandle) -> Result<(), String> {
     auth::forget_token()?;
+    if let Some(window) = app.get_webview_window(auth::LOGIN_LABEL) {
+        let _ = window.close();
+    }
+    {
+        let requests = app.state::<PlaybackRequests>();
+        let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+        ids.0 += 1;
+        ids.1 += 1;
+    }
+    ynison::stop(&app).await;
+    *lock_preloaded(&app) = None;
+    *app.state::<wave::Wave>().lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
+    vocals::clear(&app);
     app.state::<Player>().stop()?;
+    tray::set_tray_track(app.clone(), None);
+    media::clear(&app);
     app.emit("session-changed", Option::<Session>::None).map_err(|e| e.to_string())
 }
 
@@ -195,6 +345,8 @@ fn main() {
             app.manage(Player::start()?);
             app.manage(wave::Wave::default());
             app.manage(Preloaded::default());
+            app.manage(PlaybackRequests::default());
+            app.manage(SavedWindowRect::default());
             app.manage(vocals::Vocals::default());
             app.manage(ynison::Ynison::default());
             analysis::start(app.handle().clone());
@@ -206,12 +358,18 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             current_session,
             start_login,
+            auth_url,
+            open_auth_browser,
+            set_mini_player,
+            set_mini_floating,
+            resize_window_delta,
             login_with_token,
             logout,
             play_track,
             preload_track,
             set_playing,
             set_volume,
+            set_normalization_gain,
             set_eq,
             set_speed,
             set_reverb,
@@ -227,6 +385,10 @@ fn main() {
             catalog::album,
             catalog::artist,
             catalog::search,
+            catalog::genre_trees,
+            catalog::genre,
+            collection::collection_items,
+            collection::change_collection,
             catalog::search_suggest,
             catalog::set_like,
             catalog::dislike,

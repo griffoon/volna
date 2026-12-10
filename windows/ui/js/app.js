@@ -19,6 +19,7 @@
     document.documentElement.style.setProperty("--acid", `rgb(${r}, ${g}, ${b})`);
     document.documentElement.style.setProperty("--acid-rgb", `${r}, ${g}, ${b}`);
     V.viz?.setAccent(rgb);
+    V.emit("palette", rgb);
   }
 
   let themeToken = 0;
@@ -26,7 +27,8 @@
     const mine = ++themeToken;
     try {
       const data = await V.coverData(V.coverSize(track?.cover, 400));
-      if (!data || mine !== themeToken) return;
+      if (mine !== themeToken) return;
+      if (!data) throw new Error("Нет обложки");
       const image = await V.loadImage(data);
       if (mine !== themeToken) return;
       V.coverImage = image;
@@ -34,6 +36,8 @@
       const follows = V.store.get("coverAccent2", true);
       setAccent((follows && V.dominantAccent(V.pixels(image, 32, 32))) || ACID);
     } catch (error) {
+      if (mine !== themeToken) return;
+      V.coverImage = null;
       V.viz?.setCover(null);
       setAccent(ACID);
       V.logError(error);
@@ -42,105 +46,50 @@
 
   // ---------- login ----------
   function buildLogin() {
-    const error = h("div.login-error");
-    const button = h("button.login-btn", { onclick: async () => {
-      button.disabled = true;
-      error.textContent = "";
-      try { await V.invoke("start_login"); } catch (e) { error.textContent = String(e); }
-      button.disabled = false;
-    } }, "Войти через Яндекс");
-    const tokenInput = h("input.token-input", { type: "password", placeholder: "OAuth-токен", autocomplete: "off", spellcheck: "false" });
-    const ok = h("button.glass-pill", { onclick: async () => {
-      const token = tokenInput.value.trim();
-      if (!token) return;
-      error.textContent = "";
-      try {
-        const session = await V.invoke("login_with_token", { token });
-        tokenInput.value = "";
-        showSession(session);
-      } catch (e) {
-        error.textContent = String(e);
-      }
-    } }, "OK");
-    const manual = h("details.manual", h("summary", "Вставить токен вручную"), h("div.manual-row", tokenInput, ok));
-    return h("section.login",
-      h("div.aurora", h("i"), h("i"), h("i"), h("i")),
-      h("div.login-column",
-        h("div.login-spacer"),
-        h("img.login-logo", { src: "img/logo.png", alt: "" }),
-        h("div.login-name", "ВОЛНА"),
-        h("div.login-sub", "Только музыка. Ничего лишнего."),
-        h("div.login-spacer"),
-        button,
-        manual,
-        error));
-  }
-
-  // ---------- tabs and the mini player (RootView) ----------
-  let built = false;
-  let tab = "wave";
-
-  function buildRoot() {
-    const root = h("div.root",
-      h("section.tab.on", { "data-tab": "wave" }, h("div.stack")),
-      h("section.tab", { "data-tab": "library" }, h("div.stack")),
-      h("section.tab", { "data-tab": "search" }, h("div.stack")));
-
-    const pill = h("span.tab-pill");
-    const tabButton = (id, icon, label) => h("button.tab-btn", { "data-tab": id, onclick: () => select(id) }, V.icon(icon), h("span", label));
-    const tabbar = h("div.tabbar.glass", pill, tabButton("wave", "waveform", "Волна"), tabButton("library", "collection", "Коллекция"));
-    const searchTab = h("button.search-tab.glass", { "data-tab": "search", title: "Поиск", onclick: () => select("search") }, V.icon("search"));
-    const accessory = h("div.accessory.glass", V.mini);
-    const dock = h("div.dock", accessory, h("div.tabbar-row", tabbar, searchTab));
-
-    document.body.append(root, dock);
-    V.nav.root("wave", V.buildWave());
-    V.nav.root("library", V.buildLibrary());
-    V.nav.root("search", V.buildSearch());
-
-    function select(id) {
-      // Clicking the open tab goes back to its first screen; on the Wave tab, back to the top.
-      if (id === tab) {
-        if (id === "wave" && V.nav.stacks.wave.length === 1) V.waveScrollTop?.();
-        V.nav.popToRoot(id);
-      }
-      tab = id;
-      V.nav.tab = id;
-      V.$$(".tab", root).forEach((el) => el.classList.toggle("on", el.dataset.tab === id));
-      V.$$("[data-tab]", dock).forEach((el) => el.classList.toggle("on", el.dataset.tab === id));
-      movePill();
-      V.$("#viz")?.classList.toggle("on", id === "wave");
-      if (id === "search") V.focusSearch?.();
-      syncAccessory();
+    const error = h("div.login-error", { role: "status" });
+    const input = h("input", { type: "password", autocomplete: "off", spellcheck: "false",
+      placeholder: "Ссылка или токен", "aria-label": "Ссылка или OAuth-токен" });
+    function action(cls, title, fn) {
+      const btn = h("button." + cls, { type: "button", onclick: async () => {
+        btn.disabled = true;
+        error.textContent = "";
+        try { await fn(); } catch (e) { error.textContent = String(e); }
+        finally { btn.disabled = false; }
+      } }, title);
+      return btn;
     }
-
-    /// The light pill slides under the selected tab; hidden when search is selected.
-    function movePill() {
-      const active = V.$(`.tab-btn[data-tab="${tab}"]`, tabbar);
-      pill.classList.toggle("gone", !active);
-      if (active) {
-        pill.style.width = `${active.offsetWidth}px`;
-        pill.style.transform = `translateX(${active.offsetLeft}px)`;
-      }
-    }
-
-    /// Shown only once something played; it steps aside while the Wave hero sits at the top.
-    function syncAccessory() {
-      const onHero = tab === "wave" && V.nav.stacks.wave.length === 1 && V.waveHeroFocused;
-      dock.classList.toggle("with-mini", Boolean(P.current) && !onHero);
-    }
-    V.on("player", syncAccessory);
-    V.on("hero", syncAccessory);
-    V.on("navigated", syncAccessory);
-    new ResizeObserver(movePill).observe(tabbar);
-    tab = null;
-    select("wave");
+    const submit = action("login-submit", "Войти", async () => {
+      const session = await V.invoke("login_with_token", { token: input.value.trim() });
+      input.value = "";
+      showSession(session);
+    });
+    input.onkeydown = e => { if (e.key === "Enter") submit.click(); };
+    return h("section.login", h("div.login-card",
+      h("img.login-logo", { src: "img/logo.png", alt: "" }), h("h1.login-name", "ВОЛНА"),
+      h("div.login-actions",
+        action("login-primary", "Войти через Яндекс", () => V.invoke("open_auth_browser")),
+        action("login-secondary", "Скопировать ссылку для входа", async () => {
+          await navigator.clipboard.writeText(await V.invoke("auth_url"));
+          error.textContent = "Ссылка скопирована";
+        })),
+      h("div.login-token-box", h("label.login-hint", "После входа скопируй адрес из браузера и вставь его сюда."),
+        h("div.login-token-row", input, submit)),
+      action("login-secondary", "Войти в окне приложения", () => V.invoke("start_login")), error));
   }
 
   // ---------- session ----------
   let loginEl = null;
 
   function showSession(session) {
+    if (V.session) {
+      if (session?.uid === V.session.uid) return;
+      // Recreate the WebView document so outstanding catalogue requests, UI caches and
+      // subscriptions from the previous account cannot populate the new session.
+      localStorage.removeItem("volna.queue." + V.session.uid);
+      V.session = null;
+      location.reload();
+      return;
+    }
     V.session = session;
     document.body.classList.toggle("signed-in", Boolean(session));
     if (!session) {
@@ -152,13 +101,11 @@
     }
     loginEl?.remove();
     loginEl = null;
-    if (!built) {
-      built = true;
-      buildRoot();
-    }
+    V.buildDesktop();
+    P.restore();
     P.startPolling();
     V.invoke("ynison_start").catch(V.logError);
-    P.loadLikes().then(() => V.libraryLoad?.());
+    P.loadLikes();
     V.libraryLoad?.();
     V.waveLoad?.();
   }
@@ -170,68 +117,64 @@
   });
 
   // ---------- settings ----------
-  V.openSettings = () => {
-    const quality = V.store.get("quality", "high");
-    const effect = V.vizEffect();
-    const follows = V.store.get("coverAccent2", true);
-    const page = h("div.sheet-page.settings",
-      h("button.sheet-close", { onclick: () => V.sheet.close() }, V.icon("xmark"), "Закрыть"),
-      h("div.large-title", "Настройки"),
-      h("div.settings-account", `> ${(V.session?.displayName || V.session?.login || "").toLowerCase()} | uid ${V.session?.uid || "?"}`),
-      V.terminalLabel("качество"),
-      h("div.choice-list", ...QUALITIES.map((q) => choice(q.title, null, q.id === quality, () => {
-        V.store.set("quality", q.id);
-        V.sheet.close();
-        V.openSettings();
-      }))),
-      V.terminalLabel("фон волны"),
-      h("div.choice-list", ...window.Visualizer.effects.map((fx, i) => choice(fx.title, fx.summary, i === effect, () => {
-        V.store.set("visualizerEffect", i);
-        V.viz?.setEffect(i);
-        V.sheet.close();
-        V.openSettings();
-      }))),
-      V.terminalLabel("цвет"),
-      h("div.choice-list", choice("Цвет из обложки", "акцент берёт самый яркий цвет обложки", follows, () => {
-        V.store.set("coverAccent2", !follows);
-        if (follows) setAccent(ACID); else V.emit("track", P.current);
-        V.sheet.close();
-        V.openSettings();
-      })),
-      V.terminalLabel("звук"),
-      h("div.choice-list", choice("Эквалайзер, скорость и зал", V.eqIsOn() || V.soundFxOn() ? "включено: звук изменён" : "выключено, звук как есть", V.eqIsOn() || V.soundFxOn(), () => {
-        V.sheet.close();
-        V.openEqualizer();
-      })),
-      V.terminalLabel("приложение"),
-      h("div.choice-list",
-        choice("Закрывать в трей", "крестик прячет окно, музыка играет дальше; значок у часов возвращает его", V.closeToTray(), () => {
-          V.setCloseToTray(!V.closeToTray());
-          V.sheet.close();
-          V.openSettings();
-        }),
-        choice("Проверять обновления", "при запуске и раз в несколько часов", V.autoUpdateCheck(), () => {
-          V.store.set("autoUpdateCheck", !V.autoUpdateCheck());
-          V.sheet.close();
-          V.openSettings();
-        }),
-        h("button.choice", { onclick: () => V.checkForUpdate(true) },
-          h("div", h("div.choice-title", "Проверить сейчас"), h("div.choice-sub", `> версия ${V.appVersion || "?"}`)),
-          h("span.choice-check", "↻")),
-        h("button.choice", { onclick: () => { V.sheet.close(); V.openWhatsNew(); } },
-          h("div", h("div.choice-title", "Что нового"), h("div.choice-sub", "изменения этой версии")),
-          h("span.choice-check", "→"))),
-      V.terminalLabel("доступность"),
-      h("div.choice-list", choice("Без вспышек",
-        "визуализатор не мигает и не дёргается на басу, кнопки не пульсируют — для тех, кому вредны вспышки",
-        V.calm(), () => {
-          V.setCalm(!V.calm());
-          V.sheet.close();
-          V.openSettings();
+  V.openSettings = (initial = "sound") => {
+    if (V.$(".mac-settings") && V.sheet.top) return;
+    const nav = h("div.ms-sidebar", h("div.ms-title", "Настройки"));
+    const title = h("h2.ms-pane-title");
+    const body = h("div.ms-pane-body");
+    const close = h("button.insp-close", { title: "Закрыть", onclick: () => V.sheet.close() }, V.icon("xmark"));
+    const tabs = [
+      ["sound", "Звук", "speaker"], ["equalizer", "Эквалайзер", "sliders"],
+      ["visual", "Визуализатор", "sparkles"], ["about", "О Волне", "info"],
+    ];
+    const rerender = (id, fn) => () => { fn(); select(id); };
+    function crossfadeControl() {
+      const seconds = V.store.get("crossfade", 0);
+      const label = h("span", seconds ? seconds + " с" : "Выкл");
+      return h("label.ms-row", "Кроссфейд", h("input", { type: "range", min: "0", max: "12", step: "1", value: String(seconds),
+        oninput: e => {
+          const value = Number(e.target.value);
+          label.textContent = value ? value + " с" : "Выкл";
+          V.store.set("crossfade", value);
+        } }), label);
+    }
+    function select(id) {
+      title.textContent = tabs.find(t => t[0] === id)[1];
+      for (const btn of nav.querySelectorAll(".ms-tab")) btn.classList.toggle("on", btn.dataset.id === id);
+      if (id === "sound") body.replaceChildren(V.terminalLabel("качество"),
+        ...QUALITIES.map(q => choice(q.title, null, V.store.get("quality", "high") === q.id,
+          rerender(id, () => V.store.set("quality", q.id)))), crossfadeControl(), choice("Пульсация обложки в такт", null, V.store.get("coverBounce", true),
+          rerender(id, () => V.store.set("coverBounce", !V.store.get("coverBounce", true)))), ...V.soundControls());
+      if (id === "equalizer") body.replaceChildren(
+        choice("Выравнивание громкости", null, V.store.get("normalizeLoudness", true), rerender(id, () => {
+          V.store.set("normalizeLoudness", !V.store.get("normalizeLoudness", true)); P.applyNormalization();
+        })), V.equalizerControls());
+      if (id === "visual") body.replaceChildren(
+        h("div.ms-viz-grid", window.Visualizer.effects.map((fx, i) =>
+          h("button.ms-viz-card" + (V.vizEffect() === i ? ".on" : ""), { onclick: rerender(id, () => {
+            V.store.set("visualizerEffect", i); V.viz?.setEffect(i);
+          }) }, h("span.t", fx.title), h("span.s", fx.summary)))),
+        choice("Терминальный режим", "Показать фон символами", V.terminalAscii(), rerender(id, () => V.setTerminalAscii(!V.terminalAscii()))),
+        choice("Цвет из обложки", null, V.store.get("coverAccent2", true), rerender(id, () => {
+          const follow = !V.store.get("coverAccent2", true);
+          V.store.set("coverAccent2", follow);
+          if (follow && P.current) V.emit("track", P.current); else setAccent(ACID);
         })),
-      h("button.logout", { onclick: async () => { V.sheet.closeAll(); await V.invoke("logout"); } }, "Выйти из аккаунта"),
-      h("button.logout.quit", { onclick: () => V.invoke("quit_app") }, "Закрыть Волну совсем"));
-    V.sheet.open(page);
+        choice("Без вспышек", "Спокойная анимация без вспышек на басу", V.calm(), rerender(id, () => V.setCalm(!V.calm()))));
+      if (id === "about") body.replaceChildren(h("div.ms-row-title", "Волна " + (V.appVersion || "")),
+        choice("Закрывать в трей", "Музыка продолжит играть при закрытии окна", V.closeToTray(), rerender(id, () => V.setCloseToTray(!V.closeToTray()))),
+        choice("Проверять обновления", null, V.autoUpdateCheck(), rerender(id, () => V.store.set("autoUpdateCheck", !V.autoUpdateCheck()))),
+        h("button.choice", { onclick: () => V.checkForUpdate(true) }, "Проверить сейчас"),
+        h("button.choice", { onclick: () => V.openWhatsNew() }, "Что нового"),
+        h("button.choice", { onclick: () => V.invoke("quit_app") }, "Закрыть Волну совсем"));
+    }
+    for (const [id, label, icon] of tabs) nav.append(h("button.ms-tab", { "data-id": id, onclick: () => select(id) }, V.icon(icon), label));
+    nav.append(h("div.ms-account", h("span.ms-account-name", V.session.displayName || V.session.login || V.session.uid),
+      h("div.ms-account-row", V.session.hasPlus ? "Плюс активен" : "Без Плюса", h("button.ms-logout", { onclick: () => {
+        V.invoke("logout").catch(e => V.emit("error", String(e)));
+      } }, "Выйти"))));
+    select(initial);
+    V.sheet.open(h("div.mac-settings", nav, h("section.ms-pane", h("div.ms-pane-head", title, close), body)), { cls: "settings-panel" });
   };
 
   function choice(title, subtitle, on, onclick) {
@@ -251,13 +194,25 @@
 
   // ---------- keyboard ----------
   document.addEventListener("keydown", (event) => {
-    const typing = event.target.closest?.("input, textarea");
-    if (typing || !V.session) return;
-    if (event.code === "Space") { event.preventDefault(); P.togglePlay(); }
-    if (event.key === "ArrowRight" && event.ctrlKey) P.next();
-    if (event.key === "ArrowLeft" && event.ctrlKey) P.previous();
-    if (event.key === "ArrowUp" && event.ctrlKey) { event.preventDefault(); V.nudgeVolume(0.05); }
-    if (event.key === "ArrowDown" && event.ctrlKey) { event.preventDefault(); V.nudgeVolume(-0.05); }
+    if (!V.session || event.defaultPrevented) return;
+    const typing = event.target.closest?.("input, textarea, [contenteditable=true]");
+    if (typing && !(event.ctrlKey && event.code === "KeyK")) return;
+    if (event.code === "Space" && !event.target.closest?.("button")) {
+      event.preventDefault();
+      P.current ? P.togglePlay() : P.startWave();
+      return;
+    }
+    if (!event.ctrlKey) return;
+    const key = (event.shiftKey ? "Shift+" : "") + event.code;
+    const shortcuts = {
+      Comma: () => V.openSettings(), KeyK: V.openSearch, BracketLeft: () => V.nav.pop(),
+      "Shift+KeyS": V.toggleSidebar, "Shift+KeyM": () => V.toggleMiniPlayer(),
+      KeyL: () => V.toggleInspector("lyrics"), KeyU: () => V.toggleInspector("queue"), KeyE: () => V.toggleInspector("sound"),
+      "Shift+KeyL": () => P.toggleLike(P.current), "Shift+KeyD": () => P.dislike(P.current),
+      KeyP: () => P.current ? P.togglePlay() : P.startWave(),
+      ArrowRight: P.next, ArrowLeft: P.previous, ArrowUp: () => V.nudgeVolume(0.05), ArrowDown: () => V.nudgeVolume(-0.05),
+    };
+    if (shortcuts[key]) { event.preventDefault(); shortcuts[key](); }
   });
 
   V.invoke("current_session")

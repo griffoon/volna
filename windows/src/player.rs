@@ -42,7 +42,7 @@ pub enum Source {
 }
 
 enum Cmd {
-    Load(Source),
+    Load(Source, f64),
     Seek(f64),
     Stop,
 }
@@ -61,6 +61,7 @@ struct Shared {
     duration_millis: AtomicU64,
     /// Output gain as f32 bits; set to 1.0 at start (the derived default would be silence).
     volume: AtomicU32,
+    normalization_gain: AtomicU32,
     playing: AtomicBool,
     /// Set when the decoder ran out of packets; playback stops once the buffer drains.
     ended: AtomicBool,
@@ -97,6 +98,7 @@ impl Player {
     /// Opens the default output device and starts the worker. Fails if there is no usable device.
     pub fn start() -> Result<Self, String> {
         let shared = Arc::new(Shared::default());
+        shared.normalization_gain.store(1.0f32.to_bits(), Ordering::Relaxed);
         shared.volume.store(1.0f32.to_bits(), Ordering::Relaxed);
         shared.speed.store(1.0f32.to_bits(), Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
@@ -110,8 +112,8 @@ impl Player {
         Ok(Self { tx, shared })
     }
 
-    pub fn load(&self, source: Source) -> Result<(), String> {
-        self.tx.send(Cmd::Load(source)).map_err(|e| e.to_string())
+    pub fn load(&self, source: Source, fade_seconds: f64) -> Result<(), String> {
+        self.tx.send(Cmd::Load(source, fade_seconds)).map_err(|e| e.to_string())
     }
 
     pub fn seek(&self, seconds: f64) -> Result<(), String> {
@@ -127,6 +129,10 @@ impl Player {
     }
 
     /// 0…1, applied in the output callback.
+    pub fn set_normalization_gain(&self, gain: f32) {
+        self.shared.normalization_gain.store(gain.clamp(0.25, 2.82).to_bits(), Ordering::Relaxed);
+    }
+
     pub fn set_volume(&self, volume: f32) {
         self.shared.volume.store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
     }
@@ -185,7 +191,7 @@ impl Player {
             position: base + frames * f64::from(speed(&self.shared)) / rate,
             duration: self.shared.duration_millis.load(Ordering::Relaxed) as f64 / 1000.0,
             playing: self.shared.playing.load(Ordering::Relaxed),
-            ended: self.shared.ended.load(Ordering::Relaxed),
+            ended: self.shared.ended.load(Ordering::Relaxed) && buffered(&self.shared) == 0,
         }
     }
 }
@@ -248,7 +254,14 @@ fn run(shared: Arc<Shared>, rx: mpsc::Receiver<Cmd>, ready: mpsc::Sender<Result<
             && buffered(&shared) < (BUFFER_SECONDS * f64::from(out_rate)) as usize * out_ch;
         if let (true, Some(current)) = (want_more, session.as_mut()) {
             worked = true;
-            if !current.decode_step(&shared) {
+            let mut samples = Vec::new();
+            if current.decode_step(speed(&shared), &mut samples) {
+                if let Some(tail) = &mut current.tail {
+                    tail.mix(&mut samples, speed(&shared));
+                    if tail.remaining == 0 { current.tail = None; }
+                }
+                lock(&shared.buffer).extend(samples);
+            } else {
                 shared.ended.store(true, Ordering::Relaxed);
             }
         }
@@ -260,8 +273,18 @@ fn run(shared: Arc<Shared>, rx: mpsc::Receiver<Cmd>, ready: mpsc::Sender<Result<
 
 fn apply(cmd: Cmd, shared: &Shared, session: &mut Option<Session>, out_rate: u32, out_ch: usize) {
     match cmd {
-        Cmd::Load(source) => match Session::open(source, out_rate, out_ch) {
-            Ok(opened) => {
+        Cmd::Load(source, fade_seconds) => match Session::open(source, out_rate, out_ch) {
+            Ok(mut opened) => {
+                if fade_seconds > 0.0 && shared.playing.load(Ordering::Relaxed) {
+                    if let Some(mut previous) = session.take() {
+                        previous.tail = None;
+                        let total = (fade_seconds.min(12.0) * f64::from(out_rate)) as usize * out_ch;
+                        opened.tail = Some(FadingTrack {
+                            source: Box::new(previous), samples: std::mem::take(&mut *lock(&shared.buffer)),
+                            total, remaining: total,
+                        });
+                    }
+                }
                 shared
                     .duration_millis
                     .store((opened.duration * 1000.0) as u64, Ordering::Relaxed);
@@ -355,7 +378,8 @@ fn open_output(shared: &Arc<Shared>) -> Result<(cpal::Stream, u32, usize), Strin
 fn fill(data: &mut [f32], shared: &Shared, channels: usize) {
     let playing = shared.playing.load(Ordering::Relaxed);
     // Squared so the slider feels even to the ear.
-    let gain = f32::from_bits(shared.volume.load(Ordering::Relaxed)).powi(2);
+    let gain = f32::from_bits(shared.volume.load(Ordering::Relaxed)).powi(2)
+        * f32::from_bits(shared.normalization_gain.load(Ordering::Relaxed));
     // «Голос»: where the stem is ready, play its `mix − cut · vocal` instead of the decode, at
     // the same position. try_lock: the audio thread never waits for the separation job.
     let cut = f32::from_bits(shared.vocal_cut.load(Ordering::Relaxed));
@@ -418,6 +442,33 @@ struct Session {
     out_rate: u32,
     out_ch: usize,
     resampler: Linear,
+    tail: Option<FadingTrack>,
+}
+
+/// The outgoing decoder runs on the worker and is dropped when the overlap finishes.
+struct FadingTrack {
+    source: Box<Session>,
+    samples: VecDeque<f32>,
+    total: usize,
+    remaining: usize,
+}
+
+impl FadingTrack {
+    fn mix(&mut self, incoming: &mut [f32], speed: f32) {
+        let count = incoming.len().min(self.remaining);
+        let mut packet = Vec::new();
+        while self.samples.len() < count {
+            packet.clear();
+            if !self.source.decode_step(speed, &mut packet) { break; }
+            self.samples.extend(packet.drain(..));
+        }
+        for sample in &mut incoming[..count] {
+            let Some(outgoing) = self.samples.pop_front() else { self.remaining = 0; break };
+            let weight = self.remaining as f32 / self.total as f32;
+            *sample = weight * outgoing + (1.0 - weight) * *sample;
+            self.remaining -= 1;
+        }
+    }
 }
 
 impl Session {
@@ -456,6 +507,7 @@ impl Session {
             duration,
             out_rate,
             out_ch,
+            tail: None,
             resampler: Linear::new(f64::from(in_rate) / f64::from(out_rate)),
         })
     }
@@ -470,13 +522,14 @@ impl Session {
                 },
             )
             .map_err(|e| e.to_string())?;
+        self.tail = None;
         self.decoder.reset();
         self.resampler.reset();
         Ok(())
     }
 
     /// Decodes one packet into the shared buffer. Returns false at the end of the track.
-    fn decode_step(&mut self, shared: &Shared) -> bool {
+    fn decode_step(&mut self, speed: f32, mapped: &mut Vec<f32>) -> bool {
         let packet = match self.format.next_packet() {
             Ok(packet) => packet,
             Err(_) => return false,
@@ -493,17 +546,16 @@ impl Session {
         let mut interleaved = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
         interleaved.copy_interleaved_ref(decoded);
         let in_ch = spec.channels.count().max(1);
-        self.resampler.step = f64::from(spec.rate) / f64::from(self.out_rate) * f64::from(speed(shared));
+        self.resampler.step = f64::from(spec.rate) / f64::from(self.out_rate) * f64::from(speed);
 
         let mut resampled = Vec::new();
         self.resampler.process(interleaved.samples(), in_ch, &mut resampled);
-        let mut mapped = Vec::with_capacity(resampled.len() / in_ch * self.out_ch);
+        mapped.reserve(resampled.len() / in_ch * self.out_ch);
         for frame in resampled.chunks(in_ch) {
             for c in 0..self.out_ch {
                 mapped.push(frame[c.min(in_ch - 1)]);
             }
         }
-        lock(&shared.buffer).extend(mapped);
         true
     }
 }

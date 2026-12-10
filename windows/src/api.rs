@@ -30,6 +30,7 @@ pub async fn verify(token: &str) -> Result<Session, String> {
     Ok(Session {
         uid,
         login: text_field(account, "login"),
+        has_plus: result.pointer("/plus/hasPlus").and_then(Value::as_bool).unwrap_or(false),
         display_name: text_field(account, "displayName"),
     })
 }
@@ -97,6 +98,12 @@ pub async fn post_form(token: &str, path: &str, form: &[(&str, String)]) -> Resu
 
 pub async fn post_json(token: &str, path: &str, body: &Value) -> Result<Value, String> {
     let request = http().post(format!("{BASE_URL}/{path}")).json(body);
+    send(token, request, CLIENT_HEADER).await
+}
+
+pub async fn update_pin(token: &str, kind: &str, body: &Value, enabled: bool) -> Result<Value, String> {
+    let method = if enabled { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+    let request = http().request(method, format!("{BASE_URL}/pin/{kind}")).json(body);
     send(token, request, CLIENT_HEADER).await
 }
 

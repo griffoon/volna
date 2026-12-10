@@ -60,10 +60,16 @@ window.V = window.V || {};
   V.logError = (error) => console.warn("[volna]", String(error));
 
   // ---------- storage (per-viewer conveniences only) ----------
-  /// The chosen wave background, clamped to the ones the picker still offers.
+  /// The chosen wave background, clamped to the ones the picker still offers (default: 0 = Дым).
   V.vizEffect = () => {
-    const index = Number(V.store.get("visualizerEffect", 1));
-    return index >= 0 && index < (window.Visualizer?.effects.length ?? 4) ? index : 1;
+    const index = Number(V.store.get("visualizerEffect", 0));
+    return index >= 0 && index < (window.Visualizer?.effects.length ?? 6) ? index : 0;
+  };
+  V.terminalAscii = () => V.store.get("terminalAscii", true);
+  V.setTerminalAscii = (on) => {
+    V.store.set("terminalAscii", Boolean(on));
+    V.viz?.setAscii(Boolean(on));
+    V.emit("ascii", Boolean(on));
   };
 
   V.store = {
@@ -232,6 +238,15 @@ window.V = window.V || {};
     car: stroke('<path d="M5 16V11l2-5h10l2 5v5M3.5 16.5h17M7 19.5v-3M17 19.5v-3"/><circle cx="7.5" cy="13.2" r=".8"/><circle cx="16.5" cy="13.2" r=".8"/>'),
     trash: stroke('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
     arrowUpRight: stroke('<path d="M7 17 17 7M9 7h8v8"/>', "0 0 24 24"),
+    sidebar: stroke('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/>'),
+    pip: stroke('<rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="11" y="11" width="7" height="6" rx="1.2" fill="currentColor" stroke="none"/>'),
+    copy: stroke('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
+    check: stroke('<path d="M5 13l4 4L19 7"/>'),
+    sparkles: stroke('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 3l.7 2L22 5.7l-2.3.7-.7 2-.7-2L16 5.7l2.3-.7.7-2z"/>'),
+    micSlash: stroke('<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M3 3l18 18"/>'),
+    pin: stroke('<path d="M12 17v5M9 3h6l-1 6 3 3H7l3-3-1-6z"/>'),
+    speakerMute: stroke('<path d="M4 9.5h3.5L12.5 5v14l-5-4.5H4z"/><path d="M16 9l5 6M21 9l-5 6"/>'),
+    musicList: stroke('<path d="M4 6h12M4 11h9M4 16h6"/><path d="M16 17.5V10l4-1v6.5"/><circle cx="14.5" cy="17.5" r="1.5"/>'),
   };
 
   /// An icon element by name.

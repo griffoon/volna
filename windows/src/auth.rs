@@ -10,11 +10,26 @@ use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use crate::api;
 
 const SERVICE: &str = "dev.volna.desktop";
+const LEGACY_SERVICE: &str = "dev.ciphonic.desktop";
 const ACCOUNT: &str = "oauth-token";
 pub const LOGIN_LABEL: &str = "login";
 /// Client id of the official Yandex Music app; the only one allowed to read the music API.
 const AUTH_URL: &str =
     "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d";
+
+pub fn auth_url() -> &'static str {
+    AUTH_URL
+}
+
+/// Extracts `access_token` from either a full OAuth redirect URL or a raw pasted token.
+fn extract_token(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    if let Ok(url) = Url::parse(text) {
+        return token_from_fragment(&url);
+    }
+    (!text.is_empty() && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b)))
+        .then(|| text.to_owned())
+}
 
 /// Set while a redirect with a token is being verified, so a second redirect is ignored.
 static FINISHING: AtomicBool = AtomicBool::new(false);
@@ -45,6 +60,7 @@ pub struct Session {
     pub uid: String,
     pub login: Option<String>,
     pub display_name: Option<String>,
+    pub has_plus: bool,
 }
 
 fn entry() -> Result<keyring::Entry, String> {
@@ -65,6 +81,10 @@ fn store_token(token: &str) -> Result<(), String> {
 
 pub fn forget_token() -> Result<(), String> {
     *ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    // Also remove any legacy Ciphonic credential so logout is always clean.
+    if let Ok(legacy) = keyring::Entry::new(LEGACY_SERVICE, ACCOUNT) {
+        let _ = legacy.delete_credential();
+    }
     match entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.to_string()),
@@ -107,6 +127,7 @@ pub fn open_login(app: &AppHandle) -> Result<(), String> {
     let url = AUTH_URL.parse::<Url>().map_err(|e| e.to_string())?;
     let handle = app.clone();
     WebviewWindowBuilder::new(app, LOGIN_LABEL, WebviewUrl::External(url))
+        .incognito(true)
         .title("Яндекс ID")
         .inner_size(480.0, 680.0)
         .center()
@@ -135,11 +156,12 @@ pub fn open_login(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks a token against the API and keeps it. Used by the webview redirect and by manual paste.
-pub async fn login_with_token(token: &str) -> Result<Session, String> {
-    let session = api::verify(token).await?;
-    store_token(token)?;
-    remember_account(token, &session.uid);
+/// Checks a token (or pasted redirect URL) against the API and keeps it.
+pub async fn login_with_token(raw: &str) -> Result<Session, String> {
+    let token = extract_token(raw).ok_or("Вставьте токен или полную ссылку после входа")?;
+    let session = api::verify(&token).await?;
+    store_token(&token)?;
+    remember_account(&token, &session.uid);
     Ok(session)
 }
 
@@ -156,5 +178,19 @@ async fn finish_login(app: AppHandle, token: String) {
         Err(message) => {
             let _ = app.emit("login-error", message);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::extract_token;
+
+    #[test]
+    fn accepts_token_or_redirect_and_rejects_missing_token() {
+        assert_eq!(extract_token(" sample-token ").as_deref(), Some("sample-token"));
+        assert_eq!(extract_token("https://oauth.yandex.ru/verification_code#access_token=sample-token&expires_in=300").as_deref(), Some("sample-token"));
+        assert_eq!(extract_token("https://oauth.yandex.ru/verification_code#access_token="), None);
+        assert_eq!(extract_token("two words"), None);
     }
 }

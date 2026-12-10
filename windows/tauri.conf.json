@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Volna",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "identifier": "dev.volna.desktop",
   "build": {
     "frontendDist": "./ui"
@@ -10,10 +10,10 @@
     "windows": [
       {
         "title": "Волна",
-        "width": 800,
-        "height": 720,
-        "minWidth": 800,
-        "minHeight": 560,
+        "width": 1180,
+        "height": 760,
+        "minWidth": 726,
+        "minHeight": 600,
         "decorations": true,
         "transparent": true,
         "theme": "Dark",

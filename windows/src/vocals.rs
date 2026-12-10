@@ -250,6 +250,16 @@ pub fn set_vocal_cut(app: AppHandle, cut: f32) {
     start_if_needed(&app);
 }
 
+pub fn clear(app: &AppHandle) {
+    let vocals = app.state::<Vocals>();
+    let mut current = lock(&vocals.current);
+    *current = None;
+    vocals.generation.fetch_add(1, Ordering::SeqCst);
+    vocals.cut.store(0, Ordering::Relaxed);
+    app.state::<Player>().set_vocal_cut(0.0);
+    app.state::<Player>().set_stem(None);
+}
+
 /// The player loaded a new track: drop the old stem, separate the new one if «голос» is on.
 pub fn track_changed(app: &AppHandle, source: Source) {
     let vocals = app.state::<Vocals>();

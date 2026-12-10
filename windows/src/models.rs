@@ -25,6 +25,7 @@ pub struct TrackView {
     pub duration_ms: u64,
     pub cover: Option<String>,
     pub available: bool,
+    pub normalization_gain: f64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -43,6 +44,7 @@ pub struct AlbumView {
     pub id: String,
     pub title: String,
     pub year: Option<u64>,
+    pub release_date: Option<String>,
     pub artists: String,
     pub cover: Option<String>,
     pub track_count: Option<u64>,
@@ -104,6 +106,10 @@ pub fn track_view(track: &Value) -> Option<TrackView> {
         album_title: track.pointer("/albums/0/title").and_then(Value::as_str).map(str::to_owned),
         duration_ms: track.get("durationMs").and_then(Value::as_u64).unwrap_or(0),
         cover: cover_url(track.get("coverUri").and_then(Value::as_str).or(album_cover)),
+        normalization_gain: track.pointer("/r128/i").and_then(Value::as_f64).map_or(1.0, |i| {
+            let peak_limit = track.pointer("/r128/tp").and_then(Value::as_f64).map_or(9.0, |tp| -1.0 - tp);
+            10.0_f64.powf((-14.0 - i).min(peak_limit).clamp(-12.0, 9.0) / 20.0)
+        }),
         available: track.get("available").and_then(Value::as_bool).unwrap_or(true),
     })
 }
@@ -140,6 +146,7 @@ pub fn album_view(album: &Value) -> Option<AlbumView> {
     Some(AlbumView {
         id: id_string(album.get("id")?)?,
         title: text_field(album, "title")?,
+        release_date: text_field(album, "releaseDate"),
         year: album.get("year").and_then(Value::as_u64),
         artists: artist_line(&artist_refs(album)),
         cover: cover_url(album.get("coverUri").and_then(Value::as_str)),

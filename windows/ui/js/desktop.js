@@ -1,0 +1,226 @@
+// Desktop navigation, inspector and transport share the same player and catalogue pages.
+"use strict";
+
+(function (V) {
+  const { h } = V;
+  const P = V.player;
+  const button = (cls, title, icon, onclick) => h("button." + cls, { title, "aria-label": title, onclick }, V.icon(icon));
+  const panels = [
+    ["queue", "Очередь", "list"], ["lyrics", "Текст", "quote"], ["sound", "Звук", "sliders"],
+  ];
+
+  function inspector() {
+    const body = h("div.insp-body");
+    const tabs = h("div.insp-tabs");
+    const el = h("aside.desktop-inspector", { hidden: true }, h("div.insp-head", tabs,
+      button("insp-close", "Закрыть панель", "xmark", () => select(null))), body);
+    let active = null;
+    let lyrics = null;
+    function queue() {
+      if (!P.current) { body.replaceChildren(h("p", "Очередь пуста")); return; }
+      body.replaceChildren(V.terminalLabel("сейчас"), V.trackRow(P.current, null, () => P.togglePlay()),
+        V.terminalLabel(`далее | ${P.upNext.length}`),
+        ...P.upNext.map((t, i) => V.trackRow(t, i + 1, () => P.jump(P.index + i + 1))));
+    }
+    function select(id) {
+      active = id;
+      el.hidden = !id;
+      lyrics = null;
+      for (const tab of tabs.children) tab.classList.toggle("on", tab.dataset.panel === id);
+      if (id === "lyrics") {
+        lyrics = V.createLyricsView();
+        body.replaceChildren(lyrics);
+        lyrics.load(P.current);
+      } else if (id === "queue") queue();
+      else if (id === "sound") {
+        body.replaceChildren(V.terminalLabel("голос"), V.vocalControl(),
+          ...V.soundControls(), button("sb-footer-btn", "Эквалайзер", "sliders", () => V.openSettings("equalizer")));
+        body.lastChild.append("Эквалайзер");
+      } else body.replaceChildren();
+      V.emit("inspector", id);
+    }
+    for (const [id, title] of panels) tabs.append(h("button.insp-tab", { "data-panel": id, onclick: () => select(id) }, title));
+    V.on("player", () => { if (active === "queue") queue(); });
+    V.on("track", t => lyrics?.load(t));
+    V.on("status", () => lyrics?._tick());
+    V.toggleInspector = id => select(active === id ? null : id);
+    return el;
+  }
+
+  function dock() {
+    const cover = h("button.dock-cover-btn", { title: "Полноэкранный плеер", onclick: () => V.openPlayer() });
+    const title = h("button.dock-title", { onclick: () => {
+      if (P.current?.albumId) V.route.destination("album", { id: P.current.albumId });
+    } });
+    const artist = h("button.dock-artist", { onclick: () => {
+      const a = P.current?.artistList?.[0];
+      if (a) V.route.destination("artist", a);
+    } });
+    const action = (label, icon, fn) => button("dock-icon-btn", label, icon, fn);
+    const like = action("Нравится", "heart", () => P.toggleLike(P.current));
+    const quick = h("div.dock-quick-actions", like,
+      action("Не рекомендовать", "thumbsDown", () => P.dislike(P.current)),
+      action("Поделиться", "share", e => V.openShareMenu(e.currentTarget, P.current)));
+    const shuffle = action("Перемешать", "shuffle", () => P.toggleShuffle());
+    const repeat = action("Повтор", "repeat", () => P.cycleRepeat());
+    const play = h("button.dock-play-btn", { title: "Играть / пауза", onclick: () => P.current ? P.togglePlay() : P.startWave() });
+    const transport = (label, glyph, fn) => h("button.dock-icon-btn", { title: label, onclick: fn }, V.glyph(glyph, 16));
+    const time = h("div.dock-time");
+    const switches = panels.map(([id, label, icon]) => {
+      const b = action(label, icon, () => V.toggleInspector(id));
+      V.on("inspector", selected => b.classList.toggle("on", selected === id));
+      return b;
+    });
+    const tip = h("span.dock-seek-tip");
+    const seek = h("input.dock-range", { type: "range", min: "0", max: "1", step: "0.1", value: "0", "aria-label": "Позиция трека" });
+    let dragging = false;
+    const seekTip = (fraction) => {
+      tip.style.left = (fraction * 100) + "%";
+      tip.textContent = V.time(P.duration * fraction);
+    };
+    seek.onpointermove = e => {
+      const rect = seek.getBoundingClientRect();
+      seekTip(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
+    };
+    seek.onpointerdown = () => { dragging = true; };
+    seek.onpointerup = seek.onpointercancel = () => { dragging = false; };
+    seek.onchange = () => P.seek(Number(seek.value));
+    seek.oninput = () => seekTip(Number(seek.value) / Number(seek.max));
+    function progress() {
+      if (dragging) return;
+      seek.disabled = !P.duration;
+      seek.max = String(P.duration || 1);
+      seek.value = String(P.liveElapsed());
+      time.textContent = P.current ? V.time(P.liveElapsed()) + " / " + V.time(P.duration) : "";
+    }
+    let shown;
+    function render() {
+      const t = P.current;
+      if (shown !== t) {
+        shown = t;
+        cover.replaceChildren(V.cover(t?.cover, 100), h("div.cover-expand-hover", V.icon("expand")));
+        title.textContent = t ? V.fullTitle(t) : "Моя волна";
+        artist.textContent = t?.artists || "";
+      }
+      quick.hidden = !t;
+      play.replaceChildren(P.isLoading ? h("span.spinner.dark") : V.glyph(P.isPlaying ? "pause" : "play", 16));
+      const liked = P.isLiked(t);
+      like.replaceChildren(V.icon(liked ? "heartFill" : "heart"));
+      like.classList.toggle("liked", liked);
+      shuffle.disabled = !t || P.isWave;
+      shuffle.classList.toggle("on", P.isShuffled);
+      repeat.replaceChildren(V.icon(P.repeatMode === "one" ? "repeatOne" : "repeat"));
+      repeat.classList.toggle("on", P.repeatMode !== "off");
+      progress();
+    }
+    V.on("player", render);
+    V.on("likes", render);
+    V.on("status", progress);
+    render();
+    return h("footer.desktop-dock", h("div.dock-seek", seek, tip),
+      h("div.dock-left", cover, h("div.dock-meta", title, artist), quick),
+      h("div.dock-middle", h("div.dock-center", shuffle, transport("Предыдущий", "previous", P.previous), play,
+        transport("Следующий", "next", P.next), repeat), time),
+      h("div.dock-right", V.volumeControl(".dock-vol"), ...switches,
+        action("Мини-плеер", "pip", () => V.toggleMiniPlayer())));
+  }
+
+  // Precision touchpads report horizontal scrolling as wheel events. Keep shelves
+  // scrollable and let the current detail page follow a back gesture.
+  function enableBackGesture(root) {
+    let distance = 0, timer = 0, page = null, below = null, tab = null;
+    function finish() {
+      clearTimeout(timer);
+      if (!page) return;
+      const commit = tab === V.nav.tab && V.nav.stacks[tab].at(-1) === page && distance > Math.min(100, root.clientWidth / 4);
+      for (const el of [page, below]) { el.style.transition = ""; el.style.transform = ""; }
+      if (commit) V.nav.pop(tab);
+      distance = 0;
+      page = below = tab = null;
+    }
+    root.addEventListener("wheel", e => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || e.ctrlKey || e.target.closest(".shelf,.deck,input")) return;
+      const stack = V.nav.stacks[V.nav.tab];
+      if (!page && (stack.length < 2 || e.deltaX >= 0)) return;
+      if (!page) {
+        tab = V.nav.tab;
+        page = stack.at(-1); below = stack.at(-2);
+        page.style.transition = below.style.transition = "none";
+      }
+      e.preventDefault();
+      distance = Math.max(0, Math.min(root.clientWidth, distance - e.deltaX));
+      page.style.transform = `translateX(${distance}px)`;
+      below.style.transform = `translateX(${(distance - root.clientWidth) * 0.28}px)`;
+      clearTimeout(timer);
+      timer = setTimeout(finish, 100);
+    }, { passive: false });
+  }
+
+  V.buildDesktop = () => {
+    const root = h("div.root");
+    const tabs = ["wave", "search", "library", "liked", "history", "playlist"];
+    for (const id of tabs) root.append(h("section.tab", { "data-tab": id }, h("div.stack")));
+    const items = h("div.sb-group");
+    const sidebarItem = (id, label, icon, playlist) => h("button.sb-item", {
+      "data-section": playlist?.id || id, onclick: () => select(id, playlist),
+    }, V.icon(icon), h("span.sb-item-label", label));
+    const group = (label, ...children) => h("div.sb-group", h("div.sb-group-title", label), ...children);
+    const liked = sidebarItem("liked", "Мне нравится", "heartFill");
+    const count = h("span.sb-item-meta");
+    liked.append(count);
+    V.on("likes", tracks => { count.textContent = tracks.length || ""; });
+    const create = button("sb-add-btn", "Создать плейлист", "plus", () => V.createPlaylist());
+    const devices = button("sb-footer-btn", "Устройства", "speakers", () => V.route.destination("devices"));
+    devices.append("Устройства");
+    const sidebar = h("aside.desktop-sidebar", h("div.sb-scroll",
+      group("Главное", sidebarItem("search", "Поиск", "search"), sidebarItem("wave", "Моя волна", "waveform")),
+      group("Коллекция", liked, sidebarItem("history", "История", "history"), sidebarItem("library", "Коллекция", "collection")),
+      h("div.sb-group", h("div.sb-group-head", h("div.sb-group-title", "Плейлисты"), create), items)),
+      h("div.sb-footer", devices, button("sb-footer-btn", "Настройки", "gear", () => V.openSettings())));
+    const toggle = button("sidebar-toggle-btn", "Скрыть или показать боковую панель", "sidebar", () => V.toggleSidebar());
+    const shell = h("main.desktop-shell", h("div.desktop-topbar", toggle),
+      h("div.desktop-main", sidebar, h("div.desktop-center", root), inspector()), dock());
+    document.body.append(shell);
+    enableBackGesture(root);
+    V.toggleSidebar = () => {
+      const hidden = shell.classList.toggle("sidebar-hidden");
+      sidebar.inert = hidden;
+      toggle.setAttribute("aria-expanded", String(!hidden));
+      V.invoke("resize_window_delta", { deltaW: hidden ? -234 : 234, minW: hidden ? 492 : 726 }).catch(V.logError);
+    };
+    V.nav.root("wave", V.buildWave());
+    V.nav.root("search", V.buildSearch());
+    V.nav.root("library", V.buildLibrary());
+    let selected;
+    function select(id, playlist) {
+      const key = playlist?.id || id;
+      if (id === "playlist" && key !== selected) V.nav.root(id, V.page(V.pages.playlist(playlist)));
+      if (!V.nav.stacks[id]) V.nav.root(id, V.page(V.pages[id]()));
+      V.nav.popToRoot(id);
+      V.nav.tab = id;
+      selected = key;
+      for (const el of root.children) el.classList.toggle("on", el.dataset.tab === id);
+      for (const el of V.$$(".sb-item", sidebar)) el.classList.toggle("on", el.dataset.section === key);
+      if (id === "search") V.focusSearch();
+      if (id === "wave") V.waveScrollTop();
+      V.$("#viz").classList.toggle("on", id === "wave");
+    }
+    V.openSearch = () => select("search");
+    V.on("playlists", playlists => {
+      items.replaceChildren(...playlists.map(p => {
+        const el = sidebarItem("playlist", p.title, "musicList", p);
+        el.classList.toggle("on", selected === p.id);
+        el.oncontextmenu = event => {
+          event.preventDefault();
+          V.menu.open(event, V.playlistMenu(p));
+        };
+        return el;
+      }));
+      if (V.nav.tab === "playlist") {
+        const current = playlists.find(p => p.id === selected);
+        if (!current) select("library");
+      }
+    });
+    select("wave");
+  };
+})(window.V);

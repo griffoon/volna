@@ -18,6 +18,10 @@
   V.invoke("set_close_to_tray", { on: V.closeToTray() }).catch(V.logError);
 
   V.listen("tray", (event) => {
+    if (!V.session) return;
+    if (event.payload === "wave") P.startWave();
+    if (event.payload === "like") P.toggleLike(P.current);
+    if (event.payload === "dislike") P.dislike(P.current);
     if (event.payload === "toggle") P.current ? P.togglePlay() : P.startWave();
     if (event.payload === "next") P.next();
     if (event.payload === "previous") P.previous();

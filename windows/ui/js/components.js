@@ -34,7 +34,7 @@
   /// A cover that bumps on each kick (KickBounce).
   V.kickBounce = (el, amount = 0.035) => {
     V.onWhileAlive(el, "kick", (strength) => {
-      if (!P.isPlaying || V.calm()) return;
+      if (!P.isPlaying || V.calm() || !V.store.get("coverBounce", true)) return;
       el.animate(
         [{ transform: `scale(${1 + amount * (0.5 + strength)})` }, { transform: "scale(1)" }],
         { duration: V.springs.bouncy.ms, easing: V.springs.bouncy.easing },
@@ -285,7 +285,7 @@
     },
     pop(tab = this.tab) {
       const stack = this.stacks[tab];
-      if (stack.length < 2) return false;
+      if (!stack || stack.length < 2) return false;
       const page = stack.pop();
       stack[stack.length - 1].classList.remove("behind");
       page.classList.add("entering");
@@ -406,6 +406,7 @@
     if (event.key !== "Escape") return;
     if (V.menu._layer) return V.menu.close();
     if (V.sheet.top) return V.sheet.close();
+    if (V.closeFullscreen) return V.closeFullscreen();
     V.nav.pop();
   });
   document.addEventListener("mouseup", (event) => {

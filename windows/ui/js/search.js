@@ -8,7 +8,8 @@
   const RECENT_LIMIT = 12;
 
   V.buildSearch = function buildSearch() {
-    let recent = V.store.get("searchHistory", []);
+    const historyKey = "searchHistory." + V.session.uid;
+    let recent = V.store.get(historyKey, []);
     let timer = null;
     let token = 0;
 
@@ -17,13 +18,23 @@
     const field = h("div.search-field", V.icon("search"), input, clear);
     const suggestions = h("div.suggestions");
     const body = h("div.search-body");
-    const content = h("div.content.search", h("div.large-title", "Поиск"), h("div.search-wrap", field, suggestions), body);
+    const genres = h("div.browse-genres");
+    V.invoke("genre_trees").then(result => {
+      for (const tree of result.trees || []) {
+        if (!tree.leaves?.length) continue;
+        genres.append(V.terminalLabel(tree.title || "Жанры"), h("div.chip-row",
+          tree.leaves.filter(x => x?.title && x.tag).map(x => h("button.action-chip", {
+            onclick: () => V.route.push("genre", x),
+          }, x.title))));
+      }
+    }).catch(V.logError);
+    const content = h("div.content.search", h("div.large-title", "Поиск"), h("div.search-wrap", field, suggestions), body, genres);
 
     function remember(text) {
       const clean = text.trim();
       if (clean.length < 2) return;
       recent = [clean, ...recent.filter((r) => r.toLowerCase() !== clean.toLowerCase())].slice(0, RECENT_LIMIT);
-      V.store.set("searchHistory", recent);
+      V.store.set(historyKey, recent);
     }
 
     function renderRecent() {
@@ -33,12 +44,12 @@
       }
       body.replaceChildren(
         h("div.section-head", V.terminalLabel("недавние"),
-          h("button.link-acid", { onclick: () => { recent = []; V.store.set("searchHistory", []); renderRecent(); } }, "очистить")),
+          h("button.link-acid", { onclick: () => { recent = []; V.store.set(historyKey, []); renderRecent(); } }, "очистить")),
         ...recent.map((item) => h("div.recent-row",
           h("button.recent-text", { onclick: () => { input.value = item; update(true); } }, V.icon("clock"), h("span", item)),
           h("button.recent-remove", {
             title: "Убрать",
-            onclick: () => { recent = recent.filter((r) => r !== item); V.store.set("searchHistory", recent); renderRecent(); },
+            onclick: () => { recent = recent.filter((r) => r !== item); V.store.set(historyKey, recent); renderRecent(); },
           }, V.icon("xmark")))));
     }
 
@@ -82,6 +93,7 @@
       field.classList.toggle("has-text", Boolean(text));
       clearTimeout(timer);
       const mine = ++token;
+      genres.hidden = Boolean(text);
       if (!text) {
         suggestions.classList.remove("on");
         renderRecent();

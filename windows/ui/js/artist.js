@@ -94,7 +94,7 @@
         stats,
         h("div.ah-name-row", h("div.ah-name", artist.name), subscribe),
         h("div.t-actions",
-          playAll,
+          playAll, V.collectionAction("pin", "artist", artist),
           h("button.btn-outline", { onclick: () => P.startWave([`artist:${artist.id}`], `Волна: ${artist.name}`) }, V.icon("radiowaves"), "ВОЛНА"))));
 
     // ---- bio ----

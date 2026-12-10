@@ -46,6 +46,28 @@
   let endHandled = false;
   /// When the last load took effect; the old track's end flag is ignored right after it.
   let loadedAt = 0;
+  let restored = false;
+  let preloadedId = null;
+  let lastSaved = 0;
+  function remember() {
+    if (!V.session || !P.current) return;
+    const start = Math.max(0, P.index - 20);
+    V.store.set("queue." + V.session.uid, { tracks: P.queue.slice(start, P.index + 180),
+      index: P.index - start, position: P.liveElapsed() });
+    lastSaved = Date.now();
+  }
+  P.restore = () => {
+    const saved = V.store.get("queue." + V.session.uid, null);
+    if (!Array.isArray(saved?.tracks) || !saved.tracks[saved.index]?.id) return;
+    P.queue = saved.tracks;
+    P.index = saved.index;
+    P.duration = (P.current.durationMs || 0) / 1000;
+    P.elapsed = Math.max(0, Math.min(Number(saved.position) || 0, P.duration));
+    restored = true;
+    changed();
+    V.emit("track", P.current);
+  };
+  window.addEventListener("pagehide", remember);
   const END_GRACE_MS = 800;
   let sleepTask = null;
 
@@ -119,16 +141,20 @@
 
   /// Gets the next track resolved and downloaded while this one plays, so switching is instant.
   function preloadNext() {
+    preloadedId = null;
     const next = P.repeatMode === "one" ? null : P.nextTrack;
     if (!next || next.available === false) return;
     V.invoke("preload_track", { trackId: next.id, quality: V.store.get("quality", "high") })
+      .then(() => { if (next.id === P.nextTrack?.id) preloadedId = next.id; })
       .catch((error) => log(`preload | ${describe(error)}`));
   }
 
   // ---------- loading ----------
-  async function loadCurrent() {
+  async function loadCurrent(fadeSeconds = 0) {
     const track = P.current;
     if (!track) return;
+    restored = false;
+    preloadedId = null;
     const token = ++loadToken;
     endHandled = false;
     P.isLoading = true;
@@ -140,7 +166,8 @@
     V.emit("track", track);
     try {
       const quality = V.store.get("quality", "high");
-      const source = await V.invoke("play_track", { trackId: track.id, quality });
+      P.applyNormalization();
+      const source = await V.invoke("play_track", { trackId: track.id, quality, fadeSeconds });
       if (token !== loadToken) return;
       P.stream = source;
       P.isLoading = false;
@@ -153,6 +180,7 @@
       changed();
       if (P.isWave) waveEvent("trackStarted", track, 0, "trackStarted");
       beginListen(track);
+      remember();
       if (P.isWave && P.queue.length - P.index <= REFILL_THRESHOLD) refillWave(false);
       preloadNext();
       V.invoke("media_update", {
@@ -289,6 +317,7 @@
 
   P.togglePlay = () => {
     if (!P.current) return;
+    if (restored) { resumeAt = P.elapsed; return loadCurrent(); }
     P.elapsed = P.liveElapsed();
     P.elapsedStamp = performance.now();
     P.isPlaying = !P.isPlaying;
@@ -328,6 +357,7 @@
     const target = Math.max(0, Math.min(seconds, P.duration || seconds));
     P.elapsed = target;
     P.elapsedStamp = performance.now();
+    if (restored) { changed(); remember(); return; }
     V.invoke("seek", { seconds: target }).catch(V.logError);
     changed();
   };
@@ -372,6 +402,11 @@
       P.isShuffled = true;
     }
     changed();
+  };
+
+  P.applyNormalization = () => {
+    const gain = V.store.get("normalizeLoudness", true) ? P.current?.normalizationGain || 1 : 1;
+    V.invoke("set_normalization_gain", { gain }).catch(V.logError);
   };
 
   P.setVolume = (volume) => {
@@ -444,6 +479,7 @@
       await V.invoke("dislike", { trackId: track.id, albumId: track.albumId ?? null });
       if (P.isWave) waveEvent("dislike", track, 0, "dislike");
       if (P.current?.id === track.id) P.next();
+      V.showDislikeUndo(track);
     } catch (error) {
       V.emit("error", String(error));
     }
@@ -458,7 +494,7 @@
   async function poll() {
     try {
       const status = await V.invoke("playback_status");
-      if (!P.isLoading && P.current && performance.now() - loadedAt > END_GRACE_MS) {
+      if (!restored && !P.isLoading && P.current && performance.now() - loadedAt > END_GRACE_MS) {
         P.elapsed = status.position;
         P.elapsedStamp = performance.now();
         if (status.duration > 0) P.duration = status.duration;
@@ -467,12 +503,21 @@
           P.isPlaying = status.playing;
           changed();
         }
-        if (status.ended && !endHandled) {
+        const fade = Number(V.store.get("crossfade", 0));
+        const left = P.duration - P.elapsed;
+        if (fade > 0 && P.isPlaying && !status.ended && P.duration > 2 * fade && left > 0 && left <= fade &&
+            P.repeatMode !== "one" && P.sleepTimer?.kind !== "end" && preloadedId && preloadedId === P.nextTrack?.id) {
+          endListen();
+          if (P.isWave) waveEvent("trackFinished", P.current, P.elapsed, "finished");
+          P.index += 1;
+          loadCurrent(left / (V.store.get("speed", 1) || 1));
+        } else if (status.ended && !endHandled) {
           endHandled = true;
           P.isPlaying = false;
           trackEnded();
         }
       }
+      if (P.isPlaying && Date.now() - lastSaved > 5000) remember();
       V.emit("status", status);
     } catch (_) {
       // Not signed in yet or the player is busy; try again on the next tick.
@@ -485,5 +530,6 @@
     V.invoke("set_volume", { volume: P.volume }).catch(V.logError);
   };
 
-  V.listen("media-next", () => P.next());
+  V.listen("media-next", () => V.session && P.next());
+  V.listen("media-previous", () => V.session && P.previous());
 })(window.V);
