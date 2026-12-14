@@ -1,16 +1,11 @@
-//! Updates from this project's GitHub releases. The app compares the latest release with its own
-//! version; on «Обновить» it downloads the release zip, checks its size and SHA-256 against what
-//! GitHub reports, swaps `volna.exe` and `WebView2Loader.dll` next to itself (a running exe can
-//! be renamed on Windows, not overwritten) and starts the new copy. The old files are removed on
-//! the next start. «Что нового» comes from the CHANGELOG built into the exe.
+//! Update checks and verified NSIS downloads from Volna's GitHub releases.
 
 use std::fs;
-use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 const LATEST: &str = "https://api.github.com/repos/griffoon/volna/releases/latest";
 /// Files are only taken from this project's own releases.
@@ -18,6 +13,9 @@ const ASSET_PREFIX: &str = "https://github.com/griffoon/volna/releases/download/
 const AGENT: &str = concat!("Volna/", env!("CARGO_PKG_VERSION"), " (updater)");
 const FILES: [&str; 2] = ["volna.exe", "WebView2Loader.dll"];
 const OLD: &str = "old";
+const SETUP: &str = "Volna-Windows-x64-setup.exe";
+const MAX_INSTALLER_SIZE: u64 = 128 * 1024 * 1024;
+static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const CHANGELOG: &str = include_str!("../CHANGELOG.md");
 
 #[derive(Deserialize)]
@@ -45,6 +43,7 @@ pub struct UpdateInfo {
     pub notes: String,
     pub page: String,
     pub size: u64,
+    pub portable: bool,
 }
 
 /// "v0.3.10" → [0, 3, 10]; anything after the first non-digit in a part is dropped.
@@ -61,7 +60,7 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().user_agent(AGENT).build().map_err(|e| e.to_string())
+    reqwest::Client::builder().user_agent(AGENT).timeout(std::time::Duration::from_secs(120)).build().map_err(|e| e.to_string())
 }
 
 async fn latest() -> Result<Release, String> {
@@ -72,43 +71,72 @@ async fn latest() -> Result<Release, String> {
     response.json().await.map_err(|e| e.to_string())
 }
 
-fn zip_asset(release: &Release) -> Option<&Asset> {
-    release.assets.iter().find(|a| a.name.to_ascii_lowercase().ends_with("-windows-x64.zip") && a.browser_download_url.starts_with(ASSET_PREFIX))
+fn setup_asset(release: &Release) -> Option<&Asset> {
+    let expected = format!("{ASSET_PREFIX}{}/{SETUP}", release.tag_name);
+    release.assets.iter().find(|asset| {
+        asset.name == SETUP && asset.browser_download_url == expected
+            && (1..=MAX_INSTALLER_SIZE).contains(&asset.size)
+    })
 }
 
-/// The newer release, if there is one with a Windows zip.
+fn portable() -> Result<bool, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let directory = exe.parent().ok_or("Нет папки программы")?;
+    Ok(!directory.join("uninstall.exe").is_file())
+}
+
+fn can_install(release: &str, current: &str, portable: bool) -> bool {
+    is_newer(release, current) || (portable && parse(release) == parse(current))
+}
+
+/// Offers the setup file for updates, and for switching the current portable version to NSIS.
 #[tauri::command]
 pub async fn check_update() -> Result<Option<UpdateInfo>, String> {
     let release = latest().await?;
     let current = env!("CARGO_PKG_VERSION");
-    if !is_newer(&release.tag_name, current) {
+    let portable = portable()?;
+    if !can_install(&release.tag_name, current, portable) {
         return Ok(None);
     }
-    let Some(asset) = zip_asset(&release) else { return Ok(None) };
+    let asset = setup_asset(&release).ok_or("В выпуске нет установщика Windows")?;
     Ok(Some(UpdateInfo {
         version: release.tag_name.trim_start_matches('v').to_owned(),
         current: current.to_owned(),
         notes: release.body.clone().unwrap_or_default(),
         page: release.html_url.clone(),
         size: asset.size,
+        portable,
     }))
 }
 
-/// Downloads, verifies and installs the latest release, then restarts into it.
+/// Runs the verified installer after the user selects Install or Update.
 #[tauri::command]
-pub async fn install_update(app: AppHandle) -> Result<(), String> {
+pub async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    let _install = INSTALL.try_lock().map_err(|_| "Установщик уже загружается")?;
     let release = latest().await?;
-    if !is_newer(&release.tag_name, env!("CARGO_PKG_VERSION")) {
-        return Err("уже последняя версия".into());
+    let portable = portable()?;
+    if release.tag_name.trim_start_matches('v') != version {
+        return Err("Появился другой выпуск. Проверьте обновления снова.".into());
     }
-    let asset = zip_asset(&release).ok_or("в выпуске нет архива для Windows")?;
-    let zip = download(&app, asset).await?;
-    verify(&zip, asset)?;
-    let files = unpack(&zip)?;
-    let dir = std::env::current_exe().map_err(|e| e.to_string())?.parent().ok_or("нет папки программы")?.to_owned();
-    swap(&dir, &files)?;
+    if !can_install(&release.tag_name, env!("CARGO_PKG_VERSION"), portable) {
+        return Err("Уже установлена актуальная версия".into());
+    }
+    let asset = setup_asset(&release).ok_or("В выпуске нет установщика Windows")?;
+    let bytes = download(&app, asset).await?;
+    verify(&bytes, asset)?;
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("updates");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let installer = dir.join(format!("Volna-{}-setup.exe", uuid::Uuid::new_v4()));
+    fs::write(&installer, bytes).map_err(|e| e.to_string())?;
+    let mut process = std::process::Command::new(&installer);
+    if !portable {
+        process.args(["/P", "/R", "/UPDATE"]);
+    }
+    if let Err(error) = process.spawn() {
+        let _ = fs::remove_file(installer);
+        return Err(format!("Не удалось открыть установщик: {error}"));
+    }
     let _ = app.emit("update-progress", 1.0);
-    std::process::Command::new(dir.join(FILES[0])).arg(crate::AFTER_UPDATE).spawn().map_err(|e| format!("не запустилась новая версия: {e}"))?;
     crate::tray::quit(&app);
     Ok(())
 }
@@ -121,6 +149,9 @@ async fn download(app: &AppHandle, asset: &Asset) -> Result<Vec<u8>, String> {
     let mut data = Vec::with_capacity(asset.size as usize);
     let mut last = 0.0;
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if data.len() as u64 + chunk.len() as u64 > asset.size {
+            return Err("Размер установщика не совпал".into());
+        }
         data.extend_from_slice(&chunk);
         let share = data.len() as f64 / asset.size.max(1) as f64;
         if share - last > 0.02 {
@@ -131,36 +162,18 @@ async fn download(app: &AppHandle, asset: &Asset) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
-fn verify(zip: &[u8], asset: &Asset) -> Result<(), String> {
-    if zip.len() as u64 != asset.size {
-        return Err("архив скачался не целиком".into());
+fn verify(bytes: &[u8], asset: &Asset) -> Result<(), String> {
+    if bytes.len() as u64 != asset.size {
+        return Err("Установщик скачался не целиком".into());
     }
-    if let Some(expected) = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) {
-        let actual = hex::encode(Sha256::digest(zip));
-        if !actual.eq_ignore_ascii_case(expected) {
-            return Err("контрольная сумма архива не сходится".into());
-        }
+    let expected = asset.digest.as_deref()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .ok_or("GitHub не опубликовал контрольную сумму установщика")?;
+    let actual = hex::encode(Sha256::digest(bytes));
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err("Контрольная сумма установщика не совпала".into());
     }
     Ok(())
-}
-
-/// The two files the app needs, by name, wherever they sit in the zip.
-fn unpack(zip: &[u8]) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(zip)).map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    for name in FILES {
-        let index = (0..archive.len())
-            .find(|&i| archive.by_index(i).is_ok_and(|f| f.name().rsplit(['/', '\\']).next() == Some(name)))
-            .ok_or_else(|| format!("в архиве нет {name}"))?;
-        let mut file = archive.by_index(index).map_err(|e| e.to_string())?;
-        let mut data = Vec::with_capacity(file.size() as usize);
-        file.read_to_end(&mut data).map_err(|e| e.to_string())?;
-        if data.is_empty() {
-            return Err(format!("{name} в архиве пустой"));
-        }
-        out.push((name, data));
-    }
-    Ok(out)
 }
 
 fn old_path(path: &Path) -> PathBuf {
@@ -168,31 +181,6 @@ fn old_path(path: &Path) -> PathBuf {
     name.push(".");
     name.push(OLD);
     path.with_file_name(name)
-}
-
-/// Renames the running files aside and writes the new ones; puts everything back on failure.
-fn swap(dir: &Path, files: &[(&str, Vec<u8>)]) -> Result<(), String> {
-    let mut moved: Vec<PathBuf> = Vec::new();
-    let result = (|| {
-        for (name, data) in files {
-            let target = dir.join(name);
-            let aside = old_path(&target);
-            let _ = fs::remove_file(&aside);
-            if target.exists() {
-                fs::rename(&target, &aside).map_err(|e| format!("{name}: {e}"))?;
-                moved.push(target.clone());
-            }
-            fs::write(&target, data).map_err(|e| format!("{name}: {e}"))?;
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        for target in moved {
-            let _ = fs::remove_file(&target);
-            let _ = fs::rename(old_path(&target), &target);
-        }
-    }
-    result
 }
 
 /// Removes what the last update set aside. Called at start, when the old exe is no longer running.
@@ -244,25 +232,27 @@ mod tests {
     }
 
     #[test]
-    fn swap_replaces_files_and_keeps_the_old_aside() {
-        let dir = std::env::temp_dir().join(format!("volna-swap-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("volna.exe"), b"old").unwrap();
-        swap(&dir, &[("volna.exe", b"new".to_vec())]).unwrap();
-        assert_eq!(fs::read(dir.join("volna.exe")).unwrap(), b"new");
-        assert_eq!(fs::read(dir.join("volna.exe.old")).unwrap(), b"old");
-        let _ = fs::remove_dir_all(&dir);
+    fn portable_can_switch_to_same_version_installer() {
+        assert!(can_install("v0.14.2", "0.14.2", true));
+        assert!(!can_install("v0.14.2", "0.14.2", false));
+        assert!(!can_install("v0.14.1", "0.14.2", true));
     }
 
     #[test]
     fn verify_rejects_a_wrong_digest() {
         let asset = Asset {
-            name: "x-windows-x64.zip".into(),
+            name: SETUP.into(),
             size: 3,
             browser_download_url: String::new(),
             digest: Some(format!("sha256:{}", "0".repeat(64))),
         };
         assert!(verify(b"abc", &asset).is_err());
+        assert!(verify(b"abc", &Asset {
+            name: SETUP.into(),
+            size: 3,
+            browser_download_url: String::new(),
+            digest: None,
+        }).is_err());
         let ok = Asset { digest: Some(format!("sha256:{}", hex::encode(Sha256::digest(b"abc")))), ..asset };
         assert!(verify(b"abc", &ok).is_ok());
     }

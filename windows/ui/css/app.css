@@ -458,7 +458,8 @@ body.has-sheet .root { border-radius: 18px; }
 .eb-text { font: 13px var(--sans); color: var(--dim); max-width: 380px; }
 
 /* ---------- terminal styling ---------- */
-.t-label { font: 700 12px var(--mono); color: var(--acid); margin: 26px 0 10px; }
+.t-label { font: 700 15px/1.25 var(--mono); color: var(--acid); margin: 26px 0 10px; }
+.insp-body .t-label, .ms-pane-body .t-label, .sheet-page .t-label { font-size: 12px; }
 .t-header { margin: 8px 0 16px; }
 .t-caption { font: 500 11px var(--mono); color: rgba(255, 255, 255, 0.5); margin-bottom: 6px; }
 .t-title { font: 34px var(--display); line-height: 1.06; letter-spacing: var(--track-title); }

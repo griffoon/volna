@@ -210,7 +210,12 @@ struct TerminalLabel: View {
 
     var body: some View {
         Text("// " + text)
+            #if os(macOS)
+            .font(.system(size: 15, weight: .bold))
+            .accessibilityAddTraits(.isHeader)
+            #else
             .font(Brand.mono(12, weight: .bold))
+            #endif
             .foregroundStyle(Brand.acid)
             .textCase(nil)
     }

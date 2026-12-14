@@ -10,6 +10,8 @@ struct SettingsView: View {
     #if os(macOS)
     @AppStorage(FckCensor.preferenceKey) private var fckCensorEnabled = false
     @State private var showsWhatsNew = false
+    @Environment(MacUpdater.self) private var updater
+    @AppStorage(MacUpdater.automaticKey) private var checksForUpdates = true
     #endif
     @AppStorage(Theme.coverAccentKey) private var coverAccent = true
     @AppStorage(HapticBass.storageKey) private var hapticBass = false
@@ -19,7 +21,6 @@ struct SettingsView: View {
     @AppStorage("tunnelASCII") private var terminalMode = true
     @Environment(PlayerEngine.self) private var player
 
-    @State private var updateStatus: UpdateStatus = .idle
     @State private var macTab: MacSettingsTab = .sound
 
     private enum MacSettingsTab: String, CaseIterable, Identifiable {
@@ -40,18 +41,9 @@ struct SettingsView: View {
     }
 
     private static let repoURL = URL(string: "https://github.com/griffoon/volna")!
-    private static let releasesAPI = URL(string: "https://api.github.com/repos/griffoon/volna/releases/latest")!
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.1"
-    }
-
-    private enum UpdateStatus {
-        case idle
-        case checking
-        case upToDate(String)
-        case available(version: String, url: URL)
-        case failed(String)
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.2"
     }
 
     var body: some View {
@@ -311,44 +303,25 @@ struct SettingsView: View {
                             }
                             Spacer()
 
-                            switch updateStatus {
-                            case .idle, .upToDate, .failed:
-                                Button {
-                                    Task { await checkUpdates() }
-                                } label: {
-                                    Label("Проверить обновления", systemImage: "arrow.triangle.2.circlepath")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 12)
-                                        .frame(height: 34)
-                                        .background(.white.opacity(0.08), in: .capsule)
-                                }
-                                .buttonStyle(.plain)
-                            case .checking:
+                            if updater.checking || updater.downloading {
                                 ProgressView().controlSize(.small)
-                            case .available(let version, let url):
-                                Button {
-                                    openURL(url)
-                                } label: {
-                                    Label("Скачать \(version)", systemImage: "arrow.down.circle.fill")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(.black)
-                                        .padding(.horizontal, 14)
-                                        .frame(height: 34)
-                                        .background(Brand.acid, in: .capsule)
-                                }
-                                .buttonStyle(.plain)
+                            } else if let release = updater.offer {
+                                Button("Скачать \(release.tag_name)") { Task { await updater.downloadInstaller() } }
+                                    .buttonStyle(.borderedProminent)
+                            } else {
+                                Button("Проверить обновления") { Task { await updater.check(manual: true) } }
+                                    .buttonStyle(.bordered)
                             }
                         }
 
-                        if case .upToDate(let latest) = updateStatus {
-                            Text("Установлена актуальная версия (\(latest))")
-                                .font(.system(size: 12))
+                        Toggle("Автоматически проверять обновления", isOn: $checksForUpdates)
+
+                        if let message = updater.message {
+                            Text(message).font(.callout).foregroundStyle(.secondary)
+                        } else if updater.checked, updater.offer == nil {
+                            Text("Установлена актуальная версия")
+                                .font(.callout)
                                 .foregroundStyle(Brand.acid)
-                        } else if case .failed(let msg) = updateStatus {
-                            Text("Не удалось проверить: \(msg)")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.45))
                         }
 
                         Divider().overlay(.white.opacity(0.08))
@@ -499,28 +472,6 @@ struct SettingsView: View {
         .inlineNavigationBar()
     }
 
-    private func checkUpdates() async {
-        updateStatus = .checking
-        var req = URLRequest(url: Self.releasesAPI)
-        req.setValue("Volna/\(appVersion)", forHTTPHeaderField: "User-Agent")
-        do {
-            let (data, _) = try await URLSession.shared.data(for: req)
-            struct Release: Decodable {
-                let tag_name: String
-                let html_url: String
-            }
-            let release = try JSONDecoder().decode(Release.self, from: data)
-            let remote = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            if remote.compare(appVersion, options: .numeric) == .orderedDescending,
-               let url = URL(string: release.html_url) {
-                updateStatus = .available(version: release.tag_name, url: url)
-            } else {
-                updateStatus = .upToDate(release.tag_name)
-            }
-        } catch {
-            updateStatus = .failed("нет сети или релизов")
-        }
-    }
 }
 
 /// Wrapping row layout for chips.

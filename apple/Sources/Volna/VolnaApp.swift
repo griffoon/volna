@@ -13,6 +13,8 @@ public struct VolnaApp: App {
     @State private var linkTask: Task<Void, Never>?
     @State private var musicLinksReady = false
     @State private var showsWhatsNew = false
+    @State private var updater = MacUpdater()
+    @AppStorage(MacUpdater.automaticKey) private var checksForUpdates = true
     @AppStorage("lastSeenMacVersion") private var lastSeenMacVersion = ""
     #endif
 
@@ -54,6 +56,13 @@ public struct VolnaApp: App {
             }
             .onOpenURL(perform: handle)
             #if os(macOS)
+            .environment(updater)
+            .overlay(alignment: .top) {
+                if !showsWhatsNew { MacUpdateBanner(updater: updater) }
+            }
+            .task(id: checksForUpdates) {
+                if checksForUpdates { await updater.runAutomaticChecks() }
+            }
             .onAppear {
                 let version = MacWhatsNewView.version
                 guard !version.isEmpty else { return }

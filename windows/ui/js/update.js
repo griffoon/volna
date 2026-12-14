@@ -89,7 +89,10 @@
   function render() {
     if (!offer) return;
     const mb = (offer.size / 1048576).toFixed(1);
-    text.textContent = `> доступна ${offer.version} (у тебя ${offer.current}) | ${mb} МБ`;
+    text.textContent = offer.version === offer.current
+      ? `> можно установить Волну ${offer.version} | ${mb} МБ`
+      : `> доступна ${offer.version} (у тебя ${offer.current}) | ${mb} МБ`;
+    goBtn.textContent = offer.portable ? "установить" : "обновить";
   }
   function openOfferNotes() {
     V.sheet.open(h("div.sheet-page",
@@ -97,7 +100,8 @@
       h("div.large-title", `Версия ${offer.version}`),
       notesList(offer.notes.split("## Как запустить")[0]),
       h("button.choice", { onclick: () => { V.sheet.close(); install(); } },
-        h("div", h("div.choice-title", "Обновить сейчас"), h("div.choice-sub", "скачаю, проверю контрольную сумму и перезапущусь")),
+        h("div", h("div.choice-title", offer.portable ? "Открыть установщик" : "Обновить сейчас"),
+          h("div.choice-sub", "скачаю установщик и проверю контрольную сумму")),
         h("span.choice-check", "→"))));
   }
 
@@ -107,8 +111,8 @@
     goBtn.disabled = true;
     text.textContent = "> скачиваю… 0%";
     try {
-      await V.invoke("install_update");
-      text.textContent = "> перезапускаюсь…";
+      await V.invoke("install_update", { version: offer.version });
+      text.textContent = "> запускаю установщик…";
     } catch (error) {
       installing = false;
       goBtn.disabled = false;

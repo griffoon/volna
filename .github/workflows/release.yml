@@ -75,7 +75,7 @@ jobs:
         working-directory: windows
         shell: pwsh
         run: |
-          cargo build --release --features tauri/custom-protocol
+          cargo build --locked --release --features tauri/custom-protocol
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/release/volna.exe dist/volna.exe
           $loader = Get-ChildItem -Path target/release -Recurse -Filter "WebView2Loader.dll" |
@@ -92,6 +92,36 @@ jobs:
           Copy-Item $loader.FullName dist/WebView2Loader.dll
           Compress-Archive -Path dist/volna.exe, dist/WebView2Loader.dll -DestinationPath dist/Volna-Windows-x64.zip -Force
 
+      - name: Package Windows installer (NSIS)
+        working-directory: windows
+        shell: pwsh
+        run: |
+          npx --yes @tauri-apps/cli@2.12.0 bundle --bundles nsis --features tauri/custom-protocol --config installer.conf.json --ci
+          if ($LASTEXITCODE -ne 0) { throw "Tauri failed to bundle the NSIS installer" }
+          $setup = Get-ChildItem -Path target/release/bundle/nsis -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "NSIS installer not found" }
+          Copy-Item $setup.FullName dist/Volna-Windows-x64-setup.exe
+
+      - name: Verify Windows installer
+        working-directory: windows
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP "Volna-Install-Test"
+          $setup = Start-Process -FilePath (Resolve-Path dist/Volna-Windows-x64-setup.exe) -ArgumentList "/S", "/D=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "NSIS setup failed: $($setup.ExitCode)" }
+          foreach ($file in @("volna.exe", "WebView2Loader.dll", "uninstall.exe")) {
+            if (-not (Test-Path (Join-Path $installDir $file) -PathType Leaf)) { throw "Installer omitted $file" }
+          }
+          $version = (Get-Content tauri.conf.json -Raw | ConvertFrom-Json).version
+          $registered = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+            Get-ItemProperty |
+            Where-Object {
+              $_.DisplayVersion -eq $version -and
+              $_.UninstallString -like "*$installDir*uninstall.exe*"
+            } | Select-Object -First 1
+          if (-not $registered) { throw "Volna $version was not registered in Installed apps" }
+          Write-Host "Verified Volna $version installation, WebView2 loader and uninstall registration"
+
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -100,6 +130,7 @@ jobs:
             windows/dist/volna.exe
             windows/dist/WebView2Loader.dll
             windows/dist/Volna-Windows-x64.zip
+            windows/dist/Volna-Windows-x64-setup.exe
 
   publish-release:
     name: Publish GitHub Release
@@ -116,6 +147,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             release-assets/Volna-macOS-arm64.dmg
             release-assets/Volna-macOS-arm64.zip
@@ -124,3 +156,4 @@ jobs:
             release-assets/volna.exe
             release-assets/WebView2Loader.dll
             release-assets/Volna-Windows-x64.zip
+            release-assets/Volna-Windows-x64-setup.exe
