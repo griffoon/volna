@@ -15,7 +15,9 @@
     /// Open from a menu or the player: the player steps aside and the page comes up as a sheet.
     destination(kind, args) {
       V.sheet.closeAll();
-      const close = h("button.sheet-close", { onclick: () => V.sheet.close() }, V.icon("xmark"), "Закрыть");
+      V.closeFullscreen?.();
+      if (!["devices", "addToPlaylist"].includes(kind)) return V.route.push(kind, args);
+      const close = h("button.sheet-close", { title: "Закрыть", "aria-label": "Закрыть", onclick: () => V.sheet.close() }, V.icon("xmark"));
       setTimeout(() => V.sheet.open(h("div.sheet-page", close, V.pages[kind](args))), 120);
     },
   };
@@ -44,19 +46,83 @@
     return copy;
   };
 
+  V.showArtwork = (item) => {
+    const close = h("button.fs-close", { title: "Закрыть", onclick: () => V.sheet.close() }, V.icon("xmark"));
+    const page = h("div.artwork-view", close);
+    page.append(V.cover(item.cover, 1000));
+    V.sheet.open(page);
+  };
+
+  const savedItems = new Map();
+  async function collection(kind) {
+    if (!savedItems.has(kind)) {
+      const request = V.invoke("collection_items", { kind }).catch(e => {
+        if (savedItems.get(kind) === request) savedItems.delete(kind);
+        throw e;
+      });
+      savedItems.set(kind, request);
+    }
+    return savedItems.get(kind);
+  }
+
+  V.collectionAction = (action, kind, item) => {
+    const key = action === "like" ? kind : action;
+    const icon = action === "pin" ? "pin" : action === "like" ? "heart" : "clock";
+    const labels = { like: ["В коллекцию", "В коллекции"], pin: ["Закрепить", "Закреплено"], presave: ["Пресейв", "Пресейв ✓"] };
+    const btn = h("button.action-chip");
+    let enabled = false;
+    async function render() {
+      btn.disabled = true;
+      try {
+        const items = await collection(key);
+        enabled = items.some(x => action === "like" ? x === item.id : x.id === item.id && (action !== "pin" || x.kind === kind));
+        btn.replaceChildren(V.icon(icon), labels[action][Number(enabled)]);
+        btn.classList.toggle("on", enabled);
+      } catch (e) {
+        btn.replaceChildren(V.icon("refresh"), labels[action][0]);
+        btn.title = String(e);
+        btn.onclick = () => { btn.onclick = change; render(); };
+      } finally { btn.disabled = false; }
+    }
+    async function change() {
+      btn.disabled = true;
+      try {
+        await V.invoke("change_collection", { action, kind, id: item.id, enabled: !enabled });
+        savedItems.delete(key);
+        V.emit("collection-changed", key);
+      } catch (e) { V.emit("error", String(e)); }
+      finally { await render(); }
+    }
+    btn.onclick = change;
+    V.onWhileAlive(btn, "collection-changed", k => { if (key === k) render(); });
+    render();
+    return btn;
+  };
+
   // ---------- pages ----------
   V.pages = {
+    genre({ tag, title }) {
+      return loader(() => V.invoke("genre", { tag }), result => h("div.content",
+        V.terminalHeader(title, tag),
+        result.station && h("button.mac-pill-acid", { onclick: () => P.startWave([result.station], title) }, V.icon("waveform"), "Волна"),
+        ...[["Плейлисты", result.playlists, V.playlistStack], ["Альбомы", result.albums, V.albumCard],
+          ["Артисты", result.artists, V.artistCard]].filter(([, list]) => list.length)
+          .flatMap(([name, list, card]) => [V.terminalLabel(name), V.shelf(list.map(card))])));
+    },
     liked() {
       const header = V.terminalHeader("Мне нравится", "loading…");
       const actions = V.terminalActions(() => P.play(P.likedTracks), () => P.play(shuffled(P.likedTracks)));
       const listHost = h("div");
+      const filter = h("input.search-input", { type: "search", placeholder: "Найти в любимых", oninput: () => render() });
       const render = () => {
         header.querySelector(".t-caption").textContent = `> ${P.likedTracks.length} трк`;
-        listHost.replaceChildren(P.likedTracks.length ? V.trackList(P.likedTracks) : V.loading());
+        const term = filter.value.trim().toLowerCase();
+        const found = P.likedTracks.filter(t => (V.fullTitle(t) + " " + t.artists).toLowerCase().includes(term));
+        listHost.replaceChildren(found.length ? V.trackList(found) : h("p", term ? "Ничего не нашлось" : "Пока нет любимых треков"));
       };
       render();
       const off = V.on("likes", () => (listHost.isConnected ? render() : off()));
-      return h("div.content", header, actions, listHost);
+      return h("div.content", header, actions, h("div.search-field", V.icon("search"), filter), listHost);
     },
 
     /// A playlist; the user's own ones can be renamed, made public or private, deleted, and
@@ -80,7 +146,9 @@
       function render() {
         const tracks = page.tracks;
         const isPublic = page.visibility === "public";
-        const chips = h("div.chip-row",
+        const chips = h("div.chip-row", V.collectionAction("pin", "playlist", playlist),
+          !isOwn && V.collectionAction("like", "playlist", playlist),
+          h("button.action-chip", { onclick: () => V.showArtwork(playlist) }, V.icon("expand"), "Обложка"),
           h("button.action-chip", { onclick: () => V.share(`https://music.yandex.ru/users/${owner}/playlists/${kind}`) },
             V.icon("share"), "поделиться"),
           isOwn ? h("button.action-chip", { onclick: (e) => V.menu.open(e.currentTarget, editMenu(isPublic)) }, V.icon("pencil"), "изменить") : null);
@@ -142,6 +210,9 @@
         }
       }
 
+      V.onWhileAlive(host, "playlist-renamed", p => {
+        if (p.id === playlist.id) { title = p.title; if (page) render(); }
+      });
       load();
       return host;
     },
@@ -153,12 +224,38 @@
           subtitle: [album.artists, album.year].filter(Boolean).join(" | "), cover: album.cover,
           play: () => P.play(tracks), shuffle: () => P.play(shuffled(tracks)),
         }),
+        h("div.chip-row", V.collectionAction("like", "album", album), V.collectionAction("pin", "album", album),
+          h("button.action-chip", { onclick: () => P.startWave(["album:" + album.id], "Волна: " + album.title) }, V.icon("waveform"), "Волна по альбому"),
+          h("button.action-chip", { onclick: () => V.showArtwork(album) }, V.icon("album"), "Обложка"),
+          Date.parse(album.releaseDate) > Date.now() && V.collectionAction("presave", "album", album)),
         V.trackList(tracks, { numbered: true })));
     },
 
     artist({ id }) {
       return loader(() => V.invoke("artist", { id }), (page) => V.artistPage(page));
     },
+  };
+
+  V.playlistMenu = p => {
+    const [owner, kind] = p.id.split(":");
+    const menu = [{ label: "Поделиться", icon: "share", action: () => V.share(`https://music.yandex.ru/users/${owner}/playlists/${kind}`) }];
+    if (owner !== String(V.session.uid)) return menu;
+    async function change(remove) {
+      try {
+        if (remove) {
+          if (!await V.confirm(`Удалить «${p.title}»?`, "Плейлист пропадёт и в Яндекс Музыке.", "Удалить")) return;
+          await V.invoke("delete_playlist", { id: p.id });
+        } else {
+          const title = await V.prompt("Новое название", p.title);
+          if (!title || title === p.title) return;
+          await V.invoke("rename_playlist", { id: p.id, title });
+          V.emit("playlist-renamed", { ...p, title });
+        }
+        await V.libraryLoad();
+      } catch (e) { V.emit("error", String(e)); }
+    }
+    return [...menu, { label: "Переименовать", icon: "pencil", action: () => change(false) },
+      { label: "Удалить", icon: "trash", destructive: true, action: () => change(true) }];
   };
 
   // ---------- cards ----------
@@ -185,18 +282,30 @@
     const stats = h("div.lib-stats");
     const header = h("div.lib-header", kicker, h("div.lib-title", "КОЛЛЕКЦИЯ"), stats);
     const wall = likedWall();
+    const saved = h("div");
+    async function renderSaved() {
+      const [pins, presaves] = await Promise.all(["pin", "presave"].map(k => collection(k).catch(() => [])));
+      const list = [...presaves.map(a => ({ ...a, kind: "album" })), ...pins];
+      saved.replaceChildren();
+      if (list.length) saved.append(V.terminalLabel("Под рукой"), V.shelf(list.map(item =>
+        h("button.saved-cd", { onclick: () => V.route.push(item.kind, item) },
+          V.cover(item.cover, 200), h("span", item.title)))));
+    }
+    V.on("collection-changed", renderSaved);
+    renderSaved();
     const grid = h("div.pl-grid");
     const gridLabel = V.terminalLabel("плейлисты");
     let playlists = [];
     // "новый плейлист": a dashed sheet with a plus at the end of the grid.
-    const newTile = h("button.pl-stack.pl-new", { onclick: async () => {
+    V.createPlaylist = async () => {
       const title = await V.prompt("Новый плейлист", "", "Создать");
       if (!title) return;
       try {
         await V.invoke("create_playlist", { title, public: false });
-        V.libraryLoad();
+        await V.libraryLoad();
       } catch (error) { V.emit("error", String(error)); }
-    } },
+    };
+    const newTile = h("button.pl-stack.pl-new", { onclick: V.createPlaylist },
       h("div.pl-sheets", h("div.pl-sheet.d2"), h("div.pl-sheet.d1"), h("div.pl-new-cover", V.icon("plus"))),
       h("div.pl-title", V.icon("plus"), h("span", "новый плейлист")),
       h("div.pl-count", "создать"));
@@ -214,6 +323,7 @@
       renderStats();
       try {
         playlists = await V.invoke("playlists");
+        V.emit("playlists", playlists);
         gridLabel.textContent = `// плейлисты | ${playlists.length}`;
         grid.replaceChildren(...playlists.map(V.playlistStack), newTile);
       } catch (error) {
@@ -223,7 +333,7 @@
     };
     V.on("likes", () => { renderStats(); wall.render(); });
 
-    return V.page(h("div.content.library", header, wall.el, gridLabel, grid, historyRow));
+    return V.page(h("div.content.library", header, wall.el, saved, gridLabel, grid, historyRow));
   };
 
   /// "Мне нравится": three rows of liked covers drifting past each other in grey, a huge count,

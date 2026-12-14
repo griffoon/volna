@@ -91,7 +91,8 @@
     ];
   }
 
-  V.openEqualizer = () => {
+  V.soundControls = fxSection;
+  V.equalizerControls = () => {
     let gains = stored();
     const presetRow = h("div.eq-presets");
     const sliders = h("div.eq-sliders");
@@ -140,17 +141,16 @@
     });
     renderPresets();
 
-    const page = h("div.sheet-page.eq",
-      h("button.sheet-close", { onclick: () => V.sheet.close() }, V.icon("xmark"), "Закрыть"),
-      h("div.large-title", "Звук"),
-      ...fxSection(),
+    return h("div.eq",
       V.terminalLabel("эквалайзер"),
       presetRow,
       V.terminalLabel("полосы, дБ"),
       sliders,
       h("div.eq-hint", "> колесо мыши над полосой двигает её, двойной клик сбрасывает в 0"));
-    V.sheet.open(page);
+
   };
+
+  V.openEqualizer = () => V.openSettings("equalizer");
 
   // The player starts flat: hand it the saved curve as soon as the page loads.
   if (V.eqIsOn()) V.invoke("set_eq", { gains: stored() }).catch(V.logError);

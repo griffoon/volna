@@ -303,15 +303,35 @@ pub async fn set_like(track_id: String, album_id: Option<String>, liked: bool) -
 
 /// «Не рекомендовать»: the track goes to dislikes and stops showing up in recommendations.
 #[tauri::command]
-pub async fn dislike(track_id: String, album_id: Option<String>) -> Result<(), String> {
+pub async fn dislike(track_id: String, album_id: Option<String>, remove: Option<bool>) -> Result<(), String> {
     let (token, uid) = auth::account().await?;
+    let action = if remove.unwrap_or(false) { "remove" } else { "add-multiple" };
     api::post_form(
         &token,
-        &format!("users/{uid}/dislikes/tracks/add-multiple"),
+        &format!("users/{uid}/dislikes/tracks/{action}"),
         &[("track-ids", track_ref(&track_id, album_id.as_deref()))],
     )
     .await?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn genre_trees() -> Result<Value, String> {
+    let (token, _) = auth::account().await?;
+    api::get(&token, "landing3/metatags").await
+}
+
+#[tauri::command]
+pub async fn genre(tag: String) -> Result<Value, String> {
+    let (token, _) = auth::account().await?;
+    if tag.contains(['/', '?', '#']) { return Err("Некорректный жанр".into()); }
+    let result = api::get(&token, &format!("metatags/{tag}")).await?;
+    Ok(serde_json::json!({
+        "station": result.get("stationId"),
+        "artists": models::list(result.get("artists"), models::artist_view),
+        "albums": models::list(result.get("albums"), models::album_view),
+        "playlists": models::list(result.get("playlists"), models::playlist_view)
+    }))
 }
 
 /// A cover as a data URL, so the canvas and WebGL can read its pixels (the CDN sends no CORS

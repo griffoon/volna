@@ -1,42 +1,69 @@
-//! Yandex OAuth (implicit flow) in a separate webview window. The token is read from the
-//! redirect fragment in the navigation handler and kept in Windows Credential Manager.
+//! Yandex OAuth uses the default browser. Only a verified token is saved to Credential Manager.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use url::Url;
 
 use crate::api;
 
 const SERVICE: &str = "dev.volna.desktop";
+const LEGACY_SERVICE: &str = "dev.ciphonic.desktop";
 const ACCOUNT: &str = "oauth-token";
-pub const LOGIN_LABEL: &str = "login";
 /// Client id of the official Yandex Music app; the only one allowed to read the music API.
 const AUTH_URL: &str =
     "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d";
 
-/// Set while a redirect with a token is being verified, so a second redirect is ignored.
-static FINISHING: AtomicBool = AtomicBool::new(false);
+pub fn auth_url() -> &'static str {
+    AUTH_URL
+}
+
+/// Extracts `access_token` from either a full OAuth redirect URL or a raw pasted token.
+fn extract_token(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    let token = if let Ok(url) = Url::parse(text) {
+        if url.scheme() != "https" && url.scheme() != "http" {
+            return None;
+        }
+        url::form_urlencoded::parse(url.fragment()?.as_bytes())
+            .find_map(|(key, value)| (key == "access_token").then(|| value.into_owned()))?
+    } else {
+        text.to_owned()
+    };
+    (!token.is_empty() && token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b)))
+        .then_some(token)
+}
+
 /// Token and uid of the signed-in account, so calls don't re-check account/status each time.
 static ACCOUNT_CACHE: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-fn remember_account(token: &str, uid: &str) {
-    *ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = Some((token.to_owned(), uid.to_owned()));
+fn cache_account(token: &str, uid: &str) -> Result<bool, String> {
+    let mut cache = ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if stored_token()?.as_deref() != Some(token) {
+        return Ok(false);
+    }
+    *cache = Some((token.to_owned(), uid.to_owned()));
+    Ok(true)
 }
 
 /// Token plus uid for calls that need the account; verified once per token.
 pub async fn account() -> Result<(String, String), String> {
-    let token = stored_token()?.ok_or("Нужен вход")?;
-    let cached = ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    if let Some((known, uid)) = cached {
-        if known == token {
-            return Ok((token, uid));
+    let token = {
+        let cache = ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+        let token = stored_token()?.ok_or("Нужен вход")?;
+        if let Some((known, uid)) = cache.as_ref() {
+            if known == &token {
+                return Ok((token, uid.clone()));
+            }
         }
-    }
+        token
+    };
     let session = api::verify(&token).await?;
-    remember_account(&token, &session.uid);
-    Ok((token, session.uid))
+    if cache_account(&token, &session.uid)? {
+        Ok((token, session.uid))
+    } else {
+        Err("Вход изменился".into())
+    }
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -45,10 +72,15 @@ pub struct Session {
     pub uid: String,
     pub login: Option<String>,
     pub display_name: Option<String>,
+    pub has_plus: bool,
 }
 
 fn entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, ACCOUNT).map_err(|e| e.to_string())
+    credential(SERVICE)
+}
+
+fn credential(service: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(service, ACCOUNT).map_err(|e| e.to_string())
 }
 
 pub fn stored_token() -> Result<Option<String>, String> {
@@ -64,11 +96,20 @@ fn store_token(token: &str) -> Result<(), String> {
 }
 
 pub fn forget_token() -> Result<(), String> {
-    *ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = None;
-    match entry()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
+    let mut cache = ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    delete_credentials()?;
+    *cache = None;
+    Ok(())
+}
+
+fn delete_credentials() -> Result<(), String> {
+    for service in [LEGACY_SERVICE, SERVICE] {
+        match credential(service)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(error.to_string()),
+        }
     }
+    Ok(())
 }
 
 /// The session restored from the stored token, or None when nobody is logged in.
@@ -78,83 +119,40 @@ pub async fn current_session() -> Result<Option<Session>, String> {
         return Ok(None);
     };
     match api::verify(&token).await {
-        Ok(session) => {
-            remember_account(&token, &session.uid);
-            Ok(Some(session))
-        }
+        Ok(session) => Ok(cache_account(&token, &session.uid)?.then_some(session)),
         Err(e) if e == api::UNAUTHORIZED => {
-            forget_token()?;
+            let mut cache = ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+            if stored_token()?.as_deref() == Some(token.as_str()) {
+                delete_credentials()?;
+                *cache = None;
+            }
             Ok(None)
         }
         Err(e) => Err(e),
     }
 }
 
-/// Pulls `access_token` out of a redirect like `https://…/#access_token=abc&token_type=bearer`.
-fn token_from_fragment(url: &Url) -> Option<String> {
-    url.fragment()?
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("access_token="))
-        .filter(|token| !token.is_empty())
-        .map(str::to_owned)
-}
-
-pub fn open_login(app: &AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(LOGIN_LABEL) {
-        window.set_focus().map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-    let url = AUTH_URL.parse::<Url>().map_err(|e| e.to_string())?;
-    let handle = app.clone();
-    WebviewWindowBuilder::new(app, LOGIN_LABEL, WebviewUrl::External(url))
-        .title("Яндекс ID")
-        .inner_size(480.0, 680.0)
-        .center()
-        .on_navigation(move |url| match token_from_fragment(url) {
-            Some(token) => {
-                eprintln!("[login] redirect with token from {}", url.host_str().unwrap_or("?"));
-                if !FINISHING.swap(true, Ordering::SeqCst) {
-                    let app = handle.clone();
-                    tauri::async_runtime::spawn(finish_login(app, token));
-                }
-                // The redirect page is never shown: the token is all we need from it.
-                false
-            }
-            None => {
-                // Host and path only: the query may carry the authorization state.
-                eprintln!(
-                    "[login] navigate {}{}",
-                    url.host_str().unwrap_or("?"),
-                    url.path()
-                );
-                true
-            }
-        })
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Checks a token against the API and keeps it. Used by the webview redirect and by manual paste.
-pub async fn login_with_token(token: &str) -> Result<Session, String> {
-    let session = api::verify(token).await?;
-    store_token(token)?;
-    remember_account(token, &session.uid);
+/// Checks a token (or pasted redirect URL) against the API and keeps it.
+pub async fn login_with_token(raw: &str) -> Result<Session, String> {
+    let token = extract_token(raw).ok_or("Вставьте токен или полную ссылку после входа")?;
+    let session = api::verify(&token).await?;
+    let mut cache = ACCOUNT_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    store_token(&token)?;
+    *cache = Some((token, session.uid.clone()));
     Ok(session)
 }
 
-async fn finish_login(app: AppHandle, token: String) {
-    let result = login_with_token(&token).await;
-    if let Some(window) = app.get_webview_window(LOGIN_LABEL) {
-        let _ = window.close();
-    }
-    FINISHING.store(false, Ordering::SeqCst);
-    match result {
-        Ok(session) => {
-            let _ = app.emit("session-changed", Some(session));
-        }
-        Err(message) => {
-            let _ = app.emit("login-error", message);
-        }
+#[cfg(test)]
+mod tests {
+    use super::extract_token;
+
+    #[test]
+    fn accepts_token_or_redirect_and_rejects_missing_token() {
+        assert_eq!(extract_token(" sample-token ").as_deref(), Some("sample-token"));
+        assert_eq!(extract_token("https://oauth.yandex.ru/verification_code#access_token=sample-token&expires_in=300").as_deref(), Some("sample-token"));
+        assert_eq!(extract_token("https://oauth.yandex.ru/verification_code#access_token="), None);
+        assert_eq!(extract_token("https://oauth.yandex.ru/verification_code#access_token=first%2Bsecond").as_deref(), Some("first+second"));
+        assert_eq!(extract_token("https://oauth.yandex.ru/verification_code#other_access_token=x"), None);
+        assert_eq!(extract_token("two words"), None);
     }
 }

@@ -12,12 +12,17 @@
     return new Promise((resolve) => {
       const input = field !== undefined ? h("input.dialog-input", { value: field, spellcheck: "false" }) : null;
       const close = (value) => {
+        document.removeEventListener("keydown", onKey, true);
         layer.classList.remove("on");
         setTimeout(() => layer.remove(), 200);
         resolve(value);
       };
+      const onKey = (event) => {
+        if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); close(null); }
+      };
       const ok = h(`button.alert-ok${destructive ? ".destructive" : ""}`, { onclick: () => close(input ? input.value.trim() || null : true) }, okLabel);
-      const layer = h("div.alert-layer", h("div.alert.glass",
+      const layer = h("div.alert-layer", h("div.alert.glass", { role: "dialog", "aria-modal": "true", "aria-label": title },
+        h("button.insp-close.alert-close", { title: "Закрыть", "aria-label": "Закрыть", onclick: () => close(null) }, V.icon("xmark")),
         h("div.alert-title", title),
         message ? h("div.alert-text", message) : null,
         input,
@@ -27,6 +32,7 @@
         if (e.key === "Escape") close(null);
       });
       document.body.append(layer);
+      document.addEventListener("keydown", onKey, true);
       requestAnimationFrame(() => {
         layer.classList.add("on");
         input?.focus();
@@ -56,19 +62,48 @@
   const clips = new Map();
   V.clipFor = (track) => {
     if (!clips.has(track.id)) {
-      clips.set(track.id, V.invoke("find_clip", { trackId: track.id, artist: track.artists, title: V.fullTitle(track) })
+      clips.set(track.id, V.invoke("find_clip", {
+        trackId: track.id, artist: track.artists, title: V.fullTitle(track), clipIds: track.clipIds,
+      })
         .catch((error) => { clips.delete(track.id); throw error; }));
     }
     return clips.get(track.id);
   };
 
-  /// The clip: a real video when Yandex links one, otherwise a YouTube search to try.
+  function openInlineClip(clip) {
+    const video = h("video.clip-video", { src: clip.url, controls: true, playsinline: true, "aria-label": "Клип" });
+    const close = h("button.fs-close.clip-close", { title: "Закрыть клип", "aria-label": "Закрыть клип",
+      onclick: () => V.sheet.close(sheet) }, V.icon("xmark"));
+    const fallback = h("div.clip-error", { hidden: true }, h("span", "Клип не открылся"),
+      h("button.mac-pill-acid", { onclick: async () => {
+        try {
+          await V.invoke("open_url", { url: clip.fallback });
+          V.sheet.close(sheet);
+        } catch (error) { V.emit("error", String(error)); }
+      } }, "Найти на YouTube"));
+    const sheet = V.sheet.open(h("div.clip-player", video, fallback, close), {
+      cls: "clip-sheet",
+      onClose: () => { video.pause(); video.removeAttribute("src"); video.load(); },
+    });
+    function showFallback() {
+      if (sheet.closing) return;
+      video.hidden = true;
+      fallback.hidden = false;
+    }
+    video.addEventListener("error", showFallback);
+    // If autoplay was blocked the native controls still let the listener start the clip.
+    video.play().catch(error => {
+      if (error.name === "NotSupportedError") showFallback();
+    });
+  }
+
   V.openClip = async (track) => {
     V.toast("> ищу клип…");
     try {
       const clip = await V.clipFor(track);
-      await V.invoke("open_url", { url: clip.url });
-      V.toast(clip.found ? "> клип открыт" : "> клипа нет, открыл поиск");
+      if (clip.found && P.isPlaying) P.togglePlay();
+      if (clip.inline) openInlineClip(clip);
+      else await V.invoke("open_url", { url: clip.url });
     } catch (error) {
       V.emit("error", String(error));
     }
@@ -304,7 +339,7 @@
     const copyBtn = h("button.btn-acid", { disabled: true }, V.icon("share"), "СКОПИРОВАТЬ");
     const saveBtn = h("button.btn-outline", { disabled: true }, V.icon("listPlus"), "СОХРАНИТЬ");
     V.sheet.open(h("div.sheet-page.share-card",
-      h("button.sheet-close", { onclick: () => V.sheet.close() }, V.icon("xmark"), "Готово"),
+      h("button.sheet-close", { title: "Закрыть", "aria-label": "Закрыть", onclick: () => V.sheet.close() }, V.icon("xmark")),
       preview,
       h("div.t-actions", copyBtn, saveBtn)));
     const canvas = await renderPoster(track);
@@ -326,83 +361,4 @@
     };
   };
 
-  // ---------- idle mode ----------
-  /// «Режим покоя»: the visualizer fills the screen, the controls shrink to three thin glyphs,
-  /// the clock moves to the bottom. Click shows the close button for a moment; Esc leaves.
-  V.openIdle = async () => {
-    const appWindow = window.__TAURI__?.window?.getCurrentWindow?.();
-    const canvas = h("canvas.viz.on");
-    const viz = window.Visualizer ? window.Visualizer.create(canvas) : null;
-    viz?.setEffect(V.vizEffect());
-    viz?.setCalm(V.calm());
-    viz?.setCover(V.coverImage || null);
-    viz?.setAccent(V.accentRGB);
-    viz?.setPlaying(P.isPlaying);
-
-    const artist = h("div.idle-artist");
-    const title = h("div.idle-title");
-    const playBtn = h("button.idle-btn", { onclick: () => P.togglePlay() });
-    const time = h("div.idle-time");
-    const date = h("div.idle-date");
-    const closeBtn = h("button.idle-close.glass", { title: "Закрыть", onclick: () => close() }, V.icon("xmark"));
-    const layer = h("div.idle", canvas,
-      // Scrims under the text and the clock so they read over the brightest glyphs.
-      h("div.idle-scrim"),
-      h("div.idle-center", h("div.idle-card", artist, title), h("div.idle-controls",
-        h("button.idle-btn", { onclick: () => P.previous() }, V.glyph("previous", 16)),
-        playBtn,
-        h("button.idle-btn", { onclick: () => P.next() }, V.glyph("next", 16))),
-        V.volumeControl(".idle-volume")),
-      h("div.idle-clock", h("div.idle-clock-card", time, date)),
-      closeBtn);
-
-    function render() {
-      const track = P.current;
-      artist.textContent = track?.artistList?.[0]?.name || track?.artists || "волна";
-      title.textContent = track ? V.fullTitle(track).toLowerCase() : "";
-      playBtn.replaceChildren(V.glyph(P.isPlaying ? "pause" : "play", 22));
-      viz?.setPlaying(P.isPlaying);
-    }
-    async function tick() {
-      const now = new Date();
-      time.textContent = now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-      let line = now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
-      try {
-        const battery = await navigator.getBattery?.();
-        if (battery && !battery.charging) line += ` | ${Math.round(battery.level * 100)}%`;
-      } catch (_) { /* no battery info on this machine */ }
-      date.textContent = line;
-    }
-    let closeTimer = null;
-    function flashClose() {
-      closeBtn.classList.add("on");
-      clearTimeout(closeTimer);
-      closeTimer = setTimeout(() => closeBtn.classList.remove("on"), 3000);
-    }
-    const offPlayer = V.on("player", render);
-    const offLevels = V.on("levels", (l) => viz?.setLevels(l));
-    const offTrack = V.on("track", () => setTimeout(() => viz?.setCover(V.coverImage || null), 600));
-    const clock = setInterval(tick, 15000);
-    const onKey = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); close(); } };
-    document.addEventListener("keydown", onKey, true);
-    layer.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) flashClose(); });
-
-    function close() {
-      offPlayer(); offLevels(); offTrack();
-      clearInterval(clock);
-      document.removeEventListener("keydown", onKey, true);
-      appWindow?.setFullscreen(false).catch(V.logError);
-      layer.classList.remove("on");
-      document.body.classList.remove("has-idle");
-      setTimeout(() => { viz?.dispose(); layer.remove(); }, 400);
-    }
-
-    render();
-    tick();
-    document.body.append(layer);
-    document.body.classList.add("has-idle");
-    requestAnimationFrame(() => layer.classList.add("on"));
-    flashClose();
-    appWindow?.setFullscreen(true).catch(V.logError);
-  };
 })(window.V);

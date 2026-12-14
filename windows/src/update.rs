@@ -73,7 +73,7 @@ async fn latest() -> Result<Release, String> {
 }
 
 fn zip_asset(release: &Release) -> Option<&Asset> {
-    release.assets.iter().find(|a| a.name.ends_with("-windows-x64.zip") && a.browser_download_url.starts_with(ASSET_PREFIX))
+    release.assets.iter().find(|a| a.name.to_ascii_lowercase().ends_with("-windows-x64.zip") && a.browser_download_url.starts_with(ASSET_PREFIX))
 }
 
 /// The newer release, if there is one with a Windows zip.

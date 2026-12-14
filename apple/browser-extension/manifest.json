@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Яндекс Музыка в Волне",
+  "version": "0.1.0",
+  "description": "Открывает ссылки на музыку в приложении Волна для macOS.",
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["links.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

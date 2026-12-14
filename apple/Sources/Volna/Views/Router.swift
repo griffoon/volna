@@ -58,6 +58,9 @@ final class Router {
     var navigateBackTick = 0
     var miniPlayerToggleTick = 0
     var playlistsReloadTick = 0
+    #if os(macOS)
+    var musicHomeTick = 0
+    #endif
 }
 
 struct DestinationView: View {

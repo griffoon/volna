@@ -5,8 +5,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::api::{self, BAD_RESPONSE};
-use crate::auth;
 use crate::models::{self, TrackView};
+use crate::{auth, catalog};
 
 /// What was played from: an album, a playlist, an artist or a wave (RecentContext).
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -54,6 +54,8 @@ pub struct PlaylistPage {
 pub struct Clip {
     pub url: String,
     pub found: bool,
+    pub inline: bool,
+    pub fallback: String,
 }
 
 
@@ -165,21 +167,48 @@ pub async fn credits(track_id: String) -> Result<Vec<Credit>, String> {
         .collect())
 }
 
-/// The track's video from its supplement (YouTube or Vimeo), else a YouTube search.
+/// Prefer a Yandex preview playable in the app, then an external video, then YouTube search.
 #[tauri::command]
-pub async fn find_clip(track_id: String, artist: String, title: String) -> Result<Clip, String> {
+pub async fn find_clip(
+    track_id: String,
+    artist: String,
+    title: String,
+    clip_ids: Option<Vec<u64>>,
+) -> Result<Clip, String> {
     let (token, _) = auth::account().await?;
-    if let Ok(supplement) = api::get(&token, &format!("tracks/{track_id}/supplement")).await {
-        let videos = supplement.get("videos").and_then(Value::as_array).cloned().unwrap_or_default();
-        for video in videos {
-            if let Some(url) = video_link(&video) {
-                return Ok(Clip { url, found: true });
+    let mut search = reqwest::Url::parse("https://www.youtube.com/results").map_err(|e| e.to_string())?;
+    search.query_pairs_mut().append_pair("search_query", &format!("{artist} {title}"));
+    let fallback = search.to_string();
+    let mut ids = clip_ids.unwrap_or_default();
+    if ids.is_empty() {
+        if let Ok(tracks) = catalog::tracks_by_refs(&token, &[track_id.clone()]).await {
+            ids = tracks.into_iter().next().map(|track| track.clip_ids).unwrap_or_default();
+        }
+    }
+    if !ids.is_empty() {
+        let ids = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+        if let Ok(clips) = api::get_query(&token, "clips", &[("clipIds", &ids)]).await {
+            if let Some(url) = clips.as_array().into_iter().flatten().find_map(preview_url) {
+                return Ok(Clip { url, found: true, inline: true, fallback });
             }
         }
     }
-    let mut search = reqwest::Url::parse("https://www.youtube.com/results").map_err(|e| e.to_string())?;
-    search.query_pairs_mut().append_pair("search_query", &format!("{artist} {title}"));
-    Ok(Clip { url: search.into(), found: false })
+    if let Ok(supplement) = api::get(&token, &format!("tracks/{track_id}/supplement")).await {
+        if let Some(url) = supplement.get("videos").and_then(Value::as_array).into_iter().flatten().find_map(video_link) {
+            return Ok(Clip { url, found: true, inline: false, fallback });
+        }
+    }
+    Ok(Clip { url: fallback.clone(), found: false, inline: false, fallback })
+}
+
+fn preview_url(clip: &Value) -> Option<String> {
+    let preview = clip.get("previewUrl")?.as_str()?;
+    let url = match preview.starts_with("//") {
+        true => reqwest::Url::parse(&format!("https:{preview}")),
+        false => reqwest::Url::parse(preview),
+    }.ok()?;
+    (url.scheme() == "https" && url.host_str().is_some() && url.username().is_empty() && url.password().is_none())
+        .then(|| url.to_string())
 }
 
 fn video_link(video: &Value) -> Option<String> {
@@ -332,6 +361,13 @@ mod tests {
         let group = &days[0].groups[0];
         assert_eq!(group.context.as_ref().map(|c| c.title.as_str()), Some("Моя волна"));
         assert_eq!(group.tracks.len(), 1);
+    }
+
+    #[test]
+    fn preview_url_requires_https() {
+        assert_eq!(preview_url(&json!({ "previewUrl": "//video.example/1.mp4" })).as_deref(), Some("https://video.example/1.mp4"));
+        assert!(preview_url(&json!({ "previewUrl": "file:///clip.mp4" })).is_none());
+        assert!(preview_url(&json!({ "previewUrl": "https://user@video.example/clip.mp4" })).is_none());
     }
 
     #[test]

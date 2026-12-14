@@ -50,6 +50,12 @@ struct YMClient: Sendable {
         try await get("users/\(uid)/playlists/\(kind)")
     }
 
+    #if os(macOS)
+    func playlist(uuid: String) async throws -> Playlist {
+        try await get("playlist/\(uuid)")
+    }
+    #endif
+
     func album(id: String) async throws -> AlbumWithTracks {
         try await get("albums/\(id)/with-tracks")
     }

@@ -4,6 +4,8 @@ mod analysis;
 mod api;
 mod auth;
 mod catalog;
+mod collection;
+mod desktop_window;
 mod eq;
 mod extras;
 mod feed;
@@ -41,6 +43,9 @@ struct Prepared {
 #[derive(Default)]
 struct Preloaded(Mutex<Option<Prepared>>);
 
+#[derive(Default)]
+struct PlaybackRequests(Mutex<(u64, u64)>);
+
 /// Stream link plus the audio itself: a decrypted temp file, or the bytes of a direct link.
 async fn prepare(track_id: &str, quality: &str) -> Result<(stream::StreamSource, player::Source), String> {
     let (token, _) = auth::account().await?;
@@ -60,7 +65,13 @@ fn lock_preloaded(app: &AppHandle) -> std::sync::MutexGuard<'_, Option<Prepared>
 
 /// Resolves the stream (or takes the preloaded one), loads it into the player and starts it.
 #[tauri::command]
-async fn play_track(app: AppHandle, track_id: String, quality: String) -> Result<stream::StreamSource, String> {
+async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seconds: Option<f64>) -> Result<stream::StreamSource, String> {
+    let requests = app.state::<PlaybackRequests>();
+    let ticket = {
+        let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+        ids.0 += 1;
+        ids.0
+    };
     let ready = {
         let mut slot = lock_preloaded(&app);
         match slot.take() {
@@ -75,7 +86,9 @@ async fn play_track(app: AppHandle, track_id: String, quality: String) -> Result
         Some(prepared) => (prepared.source, prepared.input),
         None => prepare(&track_id, &quality).await?,
     };
-    app.state::<Player>().load(input.clone())?;
+    let ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+    if ids.0 != ticket { return Err("Трек уже сменился".into()); }
+    app.state::<Player>().load(input.clone(), fade_seconds.unwrap_or(0.0))?;
     vocals::track_changed(&app, input);
     Ok(source)
 }
@@ -83,10 +96,18 @@ async fn play_track(app: AppHandle, track_id: String, quality: String) -> Result
 /// Gets the next track ready while this one plays (PlayerEngine.preloadNext).
 #[tauri::command]
 async fn preload_track(app: AppHandle, track_id: String, quality: String) -> Result<(), String> {
+    let requests = app.state::<PlaybackRequests>();
+    let ticket = {
+        let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+        ids.1 += 1;
+        ids.1
+    };
     if lock_preloaded(&app).as_ref().is_some_and(|p| p.track_id == track_id && p.quality == quality) {
         return Ok(());
     }
     let (source, input) = prepare(&track_id, &quality).await?;
+    let ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+    if ids.1 != ticket { return Ok(()); }
     *lock_preloaded(&app) = Some(Prepared { track_id, quality, source, input });
     Ok(())
 }
@@ -136,6 +157,11 @@ fn set_eq(app: AppHandle, gains: Vec<f32>) {
 }
 
 #[tauri::command]
+fn set_normalization_gain(app: AppHandle, gain: f32) {
+    app.state::<Player>().set_normalization_gain(gain);
+}
+
+#[tauri::command]
 fn set_volume(app: AppHandle, volume: f32) {
     app.state::<Player>().set_volume(volume);
 }
@@ -155,11 +181,14 @@ async fn login_with_token(token: String) -> Result<Session, String> {
     auth::login_with_token(token.trim()).await
 }
 
-/// Async on purpose: a sync command runs on the main thread, and creating a webview there
-/// blocks the event loop on Windows. The login page then never loads and the window won't close.
 #[tauri::command]
-async fn start_login(app: AppHandle) -> Result<(), String> {
-    auth::open_login(&app)
+fn auth_url() -> String {
+    auth::auth_url().to_owned()
+}
+
+#[tauri::command]
+fn open_auth_browser() -> Result<(), String> {
+    extras::open_url(auth::auth_url().to_owned())
 }
 
 #[tauri::command]
@@ -168,9 +197,21 @@ fn quit_app(app: AppHandle) {
 }
 
 #[tauri::command]
-fn logout(app: AppHandle) -> Result<(), String> {
+async fn logout(app: AppHandle) -> Result<(), String> {
     auth::forget_token()?;
+    {
+        let requests = app.state::<PlaybackRequests>();
+        let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+        ids.0 += 1;
+        ids.1 += 1;
+    }
+    ynison::stop(&app).await;
+    *lock_preloaded(&app) = None;
+    *app.state::<wave::Wave>().lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
+    vocals::clear(&app);
     app.state::<Player>().stop()?;
+    tray::set_tray_track(app.clone(), None);
+    media::clear(&app);
     app.emit("session-changed", Option::<Session>::None).map_err(|e| e.to_string())
 }
 
@@ -195,6 +236,8 @@ fn main() {
             app.manage(Player::start()?);
             app.manage(wave::Wave::default());
             app.manage(Preloaded::default());
+            app.manage(PlaybackRequests::default());
+            app.manage(desktop_window::DesktopWindow::default());
             app.manage(vocals::Vocals::default());
             app.manage(ynison::Ynison::default());
             analysis::start(app.handle().clone());
@@ -205,13 +248,19 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             current_session,
-            start_login,
+            auth_url,
+            open_auth_browser,
+            desktop_window::set_mini_player,
+            desktop_window::set_mini_floating,
+            desktop_window::resize_mini_player,
+            desktop_window::resize_window_delta,
             login_with_token,
             logout,
             play_track,
             preload_track,
             set_playing,
             set_volume,
+            set_normalization_gain,
             set_eq,
             set_speed,
             set_reverb,
@@ -227,6 +276,10 @@ fn main() {
             catalog::album,
             catalog::artist,
             catalog::search,
+            catalog::genre_trees,
+            catalog::genre,
+            collection::collection_items,
+            collection::change_collection,
             catalog::search_suggest,
             catalog::set_like,
             catalog::dislike,

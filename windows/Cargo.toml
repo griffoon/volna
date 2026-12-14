@@ -1,6 +1,6 @@
 [package]
 name = "volna"
-version = "0.13.0"
+version = "0.14.0"
 description = "Волна — Yandex Music client for Windows"
 authors = ["griffoonchik"]
 license = "MIT"
@@ -33,6 +33,7 @@ souvlaki = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-20"] }
+url = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]

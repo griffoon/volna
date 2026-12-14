@@ -19,9 +19,12 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "Играть / пауза", true, None::<&str>)?;
     let previous = MenuItem::with_id(app, "previous", "Назад", true, None::<&str>)?;
     let next = MenuItem::with_id(app, "next", "Дальше", true, None::<&str>)?;
+    let wave = MenuItem::with_id(app, "wave", "Включить Мою волну", true, None::<&str>)?;
+    let like = MenuItem::with_id(app, "like", "Нравится", true, None::<&str>)?;
+    let dislike = MenuItem::with_id(app, "dislike", "Не рекомендовать", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     let separator = || PredefinedMenuItem::separator(app);
-    let menu = Menu::with_items(app, &[&show, &separator()?, &toggle, &previous, &next, &separator()?, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &separator()?, &toggle, &previous, &next, &wave, &like, &dislike, &separator()?, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Волна")
@@ -33,7 +36,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 QUITTING.store(true, Ordering::SeqCst);
                 app.exit(0);
             }
-            action @ ("toggle" | "previous" | "next") => {
+            action @ ("toggle" | "previous" | "next" | "wave" | "like" | "dislike") => {
                 let _ = app.emit("tray", action);
             }
             _ => {}

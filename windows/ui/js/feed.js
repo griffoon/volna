@@ -24,7 +24,7 @@
   // ---------- cards (HomeSections.swift) ----------
   /// Monochrome in the accent colour, with the track count stamped on it.
   V.feedPlaylistCard = (playlist) => h("button.feed-pl", { onclick: () => V.route.push("playlist", { ...playlist }) },
-    h("div.tinted", V.cover(playlist.cover, 400), h("span.feed-badge", `[${playlist.trackCount} трк]`)),
+    h("div.feed-pl-cover", V.cover(playlist.cover, 400), h("span.feed-badge", `[${playlist.trackCount} трк]`)),
     h("div.feed-pl-title", playlist.title));
 
   // ---------- full-screen shelves ----------

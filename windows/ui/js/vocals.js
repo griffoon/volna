@@ -55,8 +55,17 @@
     const statusEl = h("span.vocal-status");
     const valueEl = h("span.vocal-value");
     const speedEl = h("div.vocal-speed");
+    const muteBtn = h("button.vocal-icon.off", { title: "Убрать голос (0%)", onclick: async () => {
+      setLevel(0);
+      render();
+      if (!state.installed) { await ensureInstalled(); render(); }
+    } }, V.icon("micSlash"));
+    const fullBtn = h("button.vocal-icon", { title: "Вернуть голос (100%)", onclick: () => {
+      setLevel(1);
+      render();
+    } }, V.icon("mic"));
     const el = h("div.vocal",
-      h("div.vocal-row", h("span.vocal-icon.off", V.icon("mic")), input, h("span.vocal-icon", V.icon("mic"))),
+      h("div.vocal-row", muteBtn, input, fullBtn),
       h("div.vocal-line", statusEl, valueEl),
       speedEl);
     const render = () => {
@@ -92,4 +101,9 @@
   };
 
   V.vocalLevel = () => level;
+  V.vocalState = () => state;
+  V.setVocalLevel = async (val) => {
+    setLevel(val);
+    if (val < 0.999 && !state.installed) await ensureInstalled();
+  };
 })(window.V);

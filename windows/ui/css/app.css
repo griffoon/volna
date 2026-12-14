@@ -17,13 +17,12 @@
   --dim: rgba(255, 255, 255, 0.55);
   --faint: rgba(255, 255, 255, 0.35);
   --line: rgba(255, 255, 255, 0.08);
-  --mono: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, monospace;
-  /* Segoe UI Variable ships optical sizes as families: Small under 12px, Text for body, Display from ~20px. */
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --sans-small: "Segoe UI Variable Small", var(--sans);
+  --sans-small: var(--sans);
   --sans-display: "Segoe UI Variable Display", var(--sans);
   --display: var(--sans-display);
-  /* Tracking follows size: wide Unbounded tightens as it grows, small mono opens up a touch. */
+  /* Tracking adjusts with text size. */
   --track-hero: -0.035em;
   --track-title: -0.025em;
   --track-heading: -0.015em;
@@ -334,7 +333,7 @@ body.has-sheet .root { border-radius: 18px; }
   margin: 0 auto;
   width: min(680px, 100vw);
   background: var(--ink);
-  border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+  border-radius: var(--sheet-radius);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-bottom: 0;
   box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6);
@@ -499,7 +498,7 @@ body.has-sheet .root { border-radius: 18px; }
   gap: 12px;
   padding: 7px 6px;
   border-bottom: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: default;
   transition: background 0.15s ease;
 }
@@ -621,9 +620,7 @@ body.has-sheet .root { border-radius: 18px; }
 .feed-pl { width: 156px; flex: none; display: grid; gap: 8px; text-align: left; scroll-snap-align: start; transition: transform var(--snappy-ms) var(--snappy); }
 .feed-pl:active { transform: scale(0.96); }
 /* Monochrome in the accent colour: greys, lifted a bit, then multiplied by the accent. */
-.tinted { position: relative; width: 156px; }
-.tinted .cover img { filter: grayscale(1) contrast(1.15) brightness(1.08); }
-.tinted .cover::after { content: ""; position: absolute; inset: 0; background: var(--acid); mix-blend-mode: multiply; }
+.feed-pl-cover { position: relative; width: 156px; }
 .feed-badge {
   position: absolute;
   left: 6px;
@@ -644,7 +641,7 @@ body.has-sheet .root { border-radius: 18px; }
 }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 20px 14px; margin-top: 8px; }
 .card-grid .album-card, .card-grid .artist-card, .card-grid .feed-pl { width: auto; }
-.card-grid .tinted { width: 100%; }
+.card-grid .feed-pl-cover { width: 100%; }
 .more-line { min-height: 24px; text-align: center; font: 12px var(--mono); color: var(--acid); padding: 14px 0; }
 .wave-toolbar {
   position: absolute;
@@ -1092,7 +1089,7 @@ body.has-sheet .root { border-radius: 18px; }
   display: block;
   width: 100%;
   height: 222px;
-  border-radius: 8px;
+  border-radius: 14px;
   overflow: hidden;
   border: 1px solid rgba(var(--acid-rgb), 0.45);
   text-align: left;
@@ -1102,7 +1099,7 @@ body.has-sheet .root { border-radius: 18px; }
 .lw-rows { display: grid; gap: 6px; filter: grayscale(1); opacity: 0.55; padding-top: 3px; }
 .drift { height: 66px; overflow: hidden; }
 .drift-strip { display: flex; gap: 6px; width: max-content; animation: drift linear infinite; }
-.drift-strip .tile { width: 66px; border-radius: 2px; }
+.drift-strip .tile { width: 66px; }
 @keyframes drift { to { transform: translateX(calc(-1 * var(--w))); } }
 .lw-fade { position: absolute; inset: 0; background: linear-gradient(rgba(5, 5, 6, 0.1), rgba(5, 5, 6, 0.95)); }
 .lw-bottom { position: absolute; left: 18px; right: 18px; bottom: 18px; display: flex; align-items: flex-end; justify-content: space-between; }
@@ -1142,12 +1139,12 @@ body.has-sheet .root { border-radius: 18px; }
 .pl-sheet {
   position: absolute;
   inset: 0;
-  border-radius: 4px;
+  border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 .pl-sheet.d1 { left: 7px; right: 7px; transform: translateY(7px); background: rgba(255, 255, 255, 0.08); }
 .pl-sheet.d2 { left: 14px; right: 14px; transform: translateY(14px); background: rgba(255, 255, 255, 0.05); }
-.pl-cover { position: absolute; inset: 0; border-radius: 4px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.pl-cover { position: absolute; inset: 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
 .pl-title { display: flex; align-items: center; gap: 6px; font: 600 15px var(--sans); min-width: 0; }
 .pl-title .icon { width: 12px; height: 12px; color: var(--acid); }
 .pl-title span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1349,7 +1346,7 @@ body.has-sheet .root { border-radius: 18px; }
 .recent-card { width: 120px; flex: none; display: grid; gap: 6px; text-align: left; scroll-snap-align: start; transition: transform var(--snappy-ms) var(--snappy); }
 .recent-card:active { transform: scale(0.96); }
 .recent-card .cover { width: 120px; }
-.recent-wave { width: 120px; aspect-ratio: 1; border-radius: 3px; display: grid; place-items: center; background: rgba(var(--acid-rgb), 0.15); color: var(--acid); }
+.recent-wave { width: 120px; aspect-ratio: 1; border-radius: 12px; display: grid; place-items: center; background: rgba(var(--acid-rgb), 0.15); color: var(--acid); }
 .recent-wave .icon { width: 36px; height: 36px; }
 .history-context { display: block; width: 100%; text-align: left; font: 700 11px var(--mono); color: rgba(255, 255, 255, 0.55); padding: 10px 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-context:hover { color: #fff; }
@@ -1361,7 +1358,7 @@ body.has-sheet .root { border-radius: 18px; }
   display: flex;
   align-items: center;
   gap: 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px dashed rgba(255, 255, 255, 0.15);
   font: 700 14px var(--mono);
   text-align: left;
@@ -1371,7 +1368,7 @@ body.has-sheet .root { border-radius: 18px; }
 .pl-new-cover {
   position: absolute;
   inset: 0;
-  border-radius: 4px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   background: var(--ink);
@@ -1402,11 +1399,11 @@ body.has-sheet .root { border-radius: 18px; }
 .about-label { font: 700 11px var(--mono); color: var(--acid); }
 .about-value { font: 15px var(--sans); user-select: text; }
 .about-link { display: block; width: 100%; text-align: left; }
-.new-row .new-plus { width: 44px; aspect-ratio: 1; border-radius: 3px; display: grid; place-items: center; border: 1px dashed rgba(var(--acid-rgb), 0.6); color: var(--acid); }
+.new-row .new-plus { width: 44px; aspect-ratio: 1; border-radius: 10px; display: grid; place-items: center; border: 1px dashed rgba(var(--acid-rgb), 0.6); color: var(--acid); }
 .playlist-row:disabled { opacity: 0.6; }
 
 .card-preview { display: grid; place-items: center; min-height: 300px; margin: 6px 0 18px; }
-.card-preview img { width: min(100%, 420px); border-radius: 6px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+.card-preview img { width: min(100%, 420px); border-radius: 12px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
 
 /* ---------- devices (Ynison) ---------- */
 .capsule-device {

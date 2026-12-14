@@ -8,6 +8,12 @@ public struct VolnaApp: App {
     @State private var player = PlayerEngine()
     @State private var router = Router()
 
+    #if os(macOS)
+    @State private var pendingMusicLink: MacMusicLink?
+    @State private var linkTask: Task<Void, Never>?
+    @State private var musicLinksReady = false
+    #endif
+
     public init() {
         Brand.registerFonts()
     }
@@ -28,6 +34,10 @@ public struct VolnaApp: App {
             .preferredColorScheme(.dark)
             .task(id: session.isLoggedIn) {
                 player.attach(session.client)
+                #if os(macOS)
+                musicLinksReady = session.isLoggedIn
+                resolvePendingMusicLink()
+                #endif
                 session.onLike = { [player] track, liked in
                     player.noteLike(track, liked: liked)
                     player.refreshRemoteLike()
@@ -41,6 +51,14 @@ public struct VolnaApp: App {
                 if let token = session.client?.token { Ynison.shared.start(token: token) } else { Ynison.shared.stop() }
             }
             .onOpenURL(perform: handle)
+            #if os(macOS)
+            .onChange(of: session.isLoggedIn) { _, signedIn in
+                if !signedIn {
+                    musicLinksReady = false
+                    linkTask?.cancel()
+                }
+            }
+            #endif
             .onChange(of: player.stream, initial: true) {
                 VocalSeparator.shared.streamChanged(player.stream)
             }
@@ -136,6 +154,27 @@ public struct VolnaApp: App {
 
     /// `volna://wave`, `volna://liked`, `volna://toggle` — used by the widget and Control Center button.
     private func handle(_ url: URL) {
+        #if os(macOS)
+        let musicURL: URL?
+        if url.scheme == "volna", url.host() == "open" {
+            musicURL = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "url" }?.value.flatMap { URL(string: $0) }
+        } else {
+            musicURL = url
+        }
+        if let musicURL, let link = MacMusicLink(url: musicURL) {
+            pendingMusicLink = link
+            resolvePendingMusicLink()
+            return
+        }
+        if let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+            Task {
+                do { try await MacWebLinkHandler.openInBrowser(url) }
+                catch { reportLinkError(error) }
+            }
+            return
+        }
+        #endif
         guard url.scheme == "volna", session.isLoggedIn else { return }
         switch url.host() {
         case "wave":
@@ -152,6 +191,51 @@ public struct VolnaApp: App {
             break
         }
     }
+
+    #if os(macOS)
+    private func resolvePendingMusicLink() {
+        guard musicLinksReady, let link = pendingMusicLink, let client = session.client else { return }
+        pendingMusicLink = nil
+        linkTask?.cancel()
+        linkTask = Task {
+            do {
+                var destination: Router.Destination?
+                var track: Track?
+                switch link {
+                case .home:
+                    router.musicHomeTick += 1
+                    return
+                case .track(let id, let album):
+                    let ref = album.map { "\(id):\($0)" } ?? id
+                    track = try await client.tracks(refs: [ref]).first { $0.id.value == id }
+                    guard let track, track.available != false else { throw YMError.noStream }
+                case .album(let id):
+                    let album = try await client.album(id: id)
+                    destination = .album(Album(id: album.id, title: album.title, coverUri: album.coverUri,
+                        year: album.year, artists: album.artists, trackCount: album.tracks.count, releaseDate: album.releaseDate))
+                case .artist(let id):
+                    let artist = try await client.artistBrief(id: id).artist
+                    destination = .artist(id: id, name: artist.name)
+                case .playlist(let owner, let kind):
+                    destination = .playlist(try await client.playlist(uid: owner, kind: kind))
+                case .playlistUUID(let id):
+                    destination = .playlist(try await client.playlist(uuid: id))
+                case .genre(let tag):
+                    destination = .metatag(tag: tag, title: tag)
+                }
+                try Task.checkCancellation()
+                if let track { player.play([track]) }
+                if let destination { router.destination = destination }
+            } catch {
+                if !Task.isCancelled { reportLinkError(error) }
+            }
+        }
+    }
+
+    private func reportLinkError(_ error: Error) {
+        player.errorMessage = "Не удалось открыть ссылку. \(error.localizedDescription)"
+    }
+    #endif
 
     private func playLikedShuffled() async {
         if session.uid == nil { await session.refreshAccount() }

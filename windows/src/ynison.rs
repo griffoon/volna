@@ -5,7 +5,6 @@
 //! Wire format: two websockets. The redirector hands out a host and a ticket; the state socket
 //! then streams `PutYnisonStateResponse` frames as protobuf-JSON (camelCase, int64 as strings).
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -73,7 +72,7 @@ struct Inner {
 #[derive(Default)]
 pub struct Ynison {
     inner: Mutex<Inner>,
-    started: AtomicBool,
+    task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl Ynison {
@@ -334,12 +333,15 @@ async fn run_once(app: &AppHandle) -> Result<(), String> {
 
 /// Starts the connection loop once; it reconnects after drops and waits while signed out.
 #[tauri::command]
-pub fn ynison_start(app: AppHandle) {
-    if app.state::<Ynison>().started.swap(true, Ordering::SeqCst) {
+pub async fn ynison_start(app: AppHandle) {
+    let state = app.state::<Ynison>();
+    let mut task = state.task.lock().unwrap_or_else(|p| p.into_inner());
+    if task.is_some() {
         publish(&app);
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    let app = app.clone();
+    *task = Some(tokio::spawn(async move {
         loop {
             let result = run_once(&app).await;
             app.state::<Ynison>().lock().out = None;
@@ -349,7 +351,18 @@ pub fn ynison_start(app: AppHandle) {
             }
             tokio::time::sleep(RETRY_AFTER).await;
         }
-    });
+    }));
+}
+
+pub async fn stop(app: &AppHandle) {
+    let state = app.state::<Ynison>();
+    let task = state.task.lock().unwrap_or_else(|p| p.into_inner()).take();
+    if let Some(task) = task {
+        task.abort();
+        let _ = task.await;
+    }
+    *state.lock() = Inner::default();
+    publish(app);
 }
 
 #[tauri::command]

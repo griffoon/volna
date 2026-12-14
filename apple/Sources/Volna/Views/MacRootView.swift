@@ -135,6 +135,23 @@ struct MacRootView: View {
                 self.keyMonitor = nil
             }
         }
+        .onChange(of: router.destination?.id, initial: true) { _, _ in
+            guard let dest = router.destination else { return }
+            router.destination = nil
+            if isMiniPlayer { toggleMiniPlayer(false) }
+            showIdle = false
+            handleDestination(dest)
+        }
+        .onChange(of: router.musicHomeTick, initial: true) { _, tick in
+            guard tick != 0 else { return }
+            router.musicHomeTick = 0
+            if isMiniPlayer { toggleMiniPlayer(false) }
+            showIdle = false
+            sheetDestination = nil
+            path.removeAll()
+            section = .wave
+            router.waveScrollToTop += 1
+        }
         .onChange(of: router.miniPlayerToggleTick) { _, _ in
             toggleMiniPlayer(!isMiniPlayer)
         }
@@ -448,11 +465,6 @@ struct MacRootView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(player.errorMessage ?? "")
-        }
-        .onChange(of: router.destination?.id) { _, _ in
-            guard let dest = router.destination else { return }
-            router.destination = nil
-            handleDestination(dest)
         }
         .onChange(of: router.playerRequested) { _, requested in
             guard requested else { return }

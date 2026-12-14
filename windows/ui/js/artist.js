@@ -28,6 +28,29 @@
       [...dots.children].forEach((d, i) => d.classList.toggle("on", i === index));
     };
     if (list.length) show(0);
+    if (list.length) {
+      img.style.cursor = "zoom-in";
+      img.addEventListener("click", () => {
+        const picture = h("img.artist-gallery-image", { alt: "Фотография артиста" });
+        const layer = h("div.artist-gallery", { role: "dialog", "aria-modal": "true", "aria-label": "Фотографии артиста" });
+        const update = () => { picture.src = V.coverSize(list[index], 1000); };
+        const close = () => { document.removeEventListener("keydown", key, true); layer.remove(); };
+        const key = (event) => {
+          if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); close(); }
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault(); event.stopImmediatePropagation();
+            show(index + (event.key === "ArrowRight" ? 1 : -1)); update();
+          }
+        };
+        const navButton = (label, icon, step) => h("button.artist-gallery-nav", { title: label, "aria-label": label, onclick: () => { show(index + step); update(); } }, V.icon(icon));
+        layer.append(h("button.fs-close.artist-gallery-close", { title: "Закрыть", "aria-label": "Закрыть", onclick: close }, V.icon("xmark")),
+          navButton("Предыдущее фото", "chevronLeft", -1), picture,
+          navButton("Следующее фото", "chevronLeft", 1));
+        layer.addEventListener("click", event => { if (event.target === layer) close(); });
+        document.addEventListener("keydown", key, true);
+        update(); document.body.append(layer);
+      });
+    }
     const nav = list.length > 1 ? [
       h("button.ah-prev", { title: "Назад", onclick: () => show(index - 1) }, V.icon("chevronLeft")),
       h("button.ah-next", { title: "Дальше", onclick: () => show(index + 1) }, V.icon("chevronLeft")),
@@ -94,8 +117,9 @@
         stats,
         h("div.ah-name-row", h("div.ah-name", artist.name), subscribe),
         h("div.t-actions",
-          playAll,
-          h("button.btn-outline", { onclick: () => P.startWave([`artist:${artist.id}`], `Волна: ${artist.name}`) }, V.icon("radiowaves"), "ВОЛНА"))));
+          playAll, V.collectionAction("pin", "artist", artist),
+          h("button.btn-outline", { onclick: () => P.startWave([`artist:${artist.id}`], `Волна: ${artist.name}`) }, V.icon("radiowaves"), "ВОЛНА"),
+          h("button.btn-outline", { onclick: () => V.share(`https://music.yandex.ru/artist/${artist.id}`) }, V.icon("share"), "ПОДЕЛИТЬСЯ"))));
 
     // ---- bio ----
     const bio = description

@@ -2,7 +2,7 @@
 
 Десктопный клиент Яндекс Музыки для Windows: Моя волна, коллекция, поиск,
 текст как в караоке, отделение голоса, найткор и slowed + reverb, ASCII-визуализатор из 0 и 1.
-Порт iOS-приложения на Rust. Сайт: https://griffoon.github.io/volna/
+Интерфейс перенесён из версии для macOS, звук и сеть работают на Rust. Сайт: https://griffoon.github.io/volna/
 
 ## Запуск
 
@@ -16,16 +16,15 @@
 - Нужен свой аккаунт Яндекса с Плюсом. Токен хранится только в Windows Credential Manager
   этого компьютера.
 
-Вход: «войти через яндекс» открывает окно Яндекс ID. После входа окно закроется само.
-Если не закрылось, есть «вставить токен вручную».
+Для входа нажми «Открыть в браузере». Затем вставь в приложение адрес из браузера после авторизации или сам OAuth-токен и нажми «Войти».
 
 ## Сборка
 
-Нужны Rust (toolchain `stable-x86_64-pc-windows-gnu`) и WinLibs MinGW (gcc и windres в PATH).
+Нужны Rust Stable (`x86_64-pc-windows-msvc`) и Visual Studio Build Tools с компонентом «Разработка классических приложений на C++».
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
-cargo build --release   # target\release\volna.exe
+cargo build --release --features tauri/custom-protocol   # target\release\volna.exe
 cargo run               # отладочная сборка с консолью для логов
 cargo test              # криптография, LRC, волна, анализатор
 ```
@@ -37,7 +36,7 @@ WebView2: так дешевле всего получить плавные пр�
 
 | Модуль | Что делает | Откуда портировано |
 |---|---|---|
-| `src/auth.rs` | OAuth во вебвью, токен в Credential Manager | `Auth/LoginView.swift` |
+| `src/auth.rs` | OAuth в системном браузере, токен в Credential Manager | `Auth/LoginView.swift` |
 | `src/api.rs` | клиент `api.music.yandex.net`, `play-audio` | `API/YMClient.swift` |
 | `src/stream.rs` | `get-file-info` + AES-CTR, MP3 через MD5-соль | `API/StreamResolver.swift` |
 | `src/player.rs` | symphonia → буфер → cpal (WASAPI) | `Player/PlayerEngine.swift` |
@@ -45,7 +44,7 @@ WebView2: так дешевле всего получить плавные пр�
 | `src/lyrics.rs` | Yandex LRC/TEXT, LRCLIB, разбор LRC | `Player/Lyrics.swift`, `API/LRCLib.swift` |
 | `src/analysis.rs` | FFT, полосы, удары, кик → событие `levels` | `Player/AudioAnalyzer.swift` |
 | `src/media.rs` | медиаклавиши и флайаут Windows (SMTC) | — |
-| `ui/visualizer.js` | WebGL2-шейдер: ASCII-дыхание и «Дым» | `Visual/CoverVisualizer.swift` |
+| `ui/visualizer.js` | Шесть эффектов WebGL2, включая «Дым» и «Рельеф» | `Visual/CoverVisualizer.swift` |
 
 Волна учится так же, как в мобильном приложении: каждый трек отправляет `trackStarted` и
 `trackFinished` или `skip` в rotor-сессию. Каждое прослушивание уходит в `play-audio`
