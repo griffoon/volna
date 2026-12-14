@@ -39,13 +39,13 @@
 
   function status() {
     switch (state.phase) {
-      case "installing": return `> скачиваю модель… ${Math.round(state.progress * 100)}%`;
-      case "working": return state.message ? `> ${state.message}…` : `> отделяю голос… ${Math.round(state.progress * 100)}%`;
-      case "ready": return "> голос отделён";
-      case "failed": return `> ошибка: ${state.message}`;
+      case "installing": return `Скачиваю модель… ${Math.round(state.progress * 100)}%`;
+      case "working": return state.message ? `${state.message}…` : `Отделяю голос… ${Math.round(state.progress * 100)}%`;
+      case "ready": return "Голос отделён";
+      case "failed": return `Ошибка: ${state.message}`;
       default:
-        if (!state.installed) return "> двигай влево — скачаю модель";
-        return level < 0.999 ? "> жду трек" : "> двигай влево, чтобы убрать голос";
+        if (!state.installed) return "Двигай влево — скачаю модель";
+        return level < 0.999 ? "Жду трек" : "Двигай влево, чтобы убрать голос";
     }
   }
 
@@ -73,8 +73,8 @@
       statusEl.textContent = status();
       statusEl.classList.toggle("failed", state.phase === "failed");
       valueEl.textContent = `голос ${Math.round(level * 100)}%`;
-      speedEl.textContent = level < 0.999 && state.speed > 0
-        ? `> x${state.speed.toFixed(1)} от скорости трека${state.speed < 1 ? " — не успевает, начало будет с голосом" : ""}`
+      speedEl.textContent = level < 0.999 && state.speed > 0 && state.speed < 1
+        ? "Обработка отстаёт. В начале трека может быть слышен голос."
         : "";
     };
     input.addEventListener("input", async () => {

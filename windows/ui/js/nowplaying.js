@@ -185,7 +185,7 @@
   /// Changes the volume by `delta` and says where it landed.
   V.nudgeVolume = (delta) => {
     P.setVolume(Math.round((P.volume + delta) * 100) / 100);
-    V.toast(`> громкость ${Math.round(P.volume * 100)}%`);
+    V.toast(`Громкость ${Math.round(P.volume * 100)}%`);
   };
   // ---------- lyrics (LyricsView) ----------
   const FOLLOW_RESUME_MS = 3000;

@@ -44,34 +44,31 @@ struct VocalSlider: View {
             .font(Brand.mono(11, weight: .medium))
             .foregroundStyle(statusColor)
             .contentTransition(.numericText())
-
-            if separator.isActive {
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    Text(diagnostics)
-                        .font(Brand.mono(10))
-                        .foregroundStyle(.white.opacity(0.4))
-                }
-            }
+            #if os(macOS)
+            .help(separator.isActive ? diagnostics : status)
+            #endif
         }
     }
 
+    #if os(macOS)
     /// Numbers to report when something sounds wrong: separation speed (×, below 1 can't keep
     /// up), decoder offset in samples, how well it matched (0…1) and read-position jumps.
     private var diagnostics: String {
-        guard let stem = VocalStems.stem else { return "> диагностика: —" }
+        guard let stem = VocalStems.stem else { return "диагностика: —" }
         let info = stem.alignmentInfo
         let speed = stem.speed > 0 ? String(format: "x%.1f", stem.speed) : "x—"
         let offset = info.offset.map { "\($0)" } ?? "ищу"
-        return "> \(speed) | сдвиг \(offset) | совп \(String(format: "%.2f", info.score)) | скачков \(info.resyncs)"
+        return "\(speed) | сдвиг \(offset) | совп \(String(format: "%.2f", info.score)) | скачков \(info.resyncs)"
     }
+    #endif
 
     private var status: String {
         switch separator.phase {
-        case .idle: separator.isActive ? "> жду трек" : "> двигай влево, чтобы убрать голос"
-        case .preparing: "> загружаю модель…"
-        case .working(let progress): "> отделяю голос… \(Int(progress * 100))%"
-        case .ready: "> голос отделён"
-        case .failed(let message): "> ошибка: \(message)"
+        case .idle: separator.isActive ? "Жду трек" : "Двигай влево, чтобы убрать голос"
+        case .preparing: "Загружаю модель…"
+        case .working(let progress): "Отделяю голос… \(Int(progress * 100))%"
+        case .ready: "Голос отделён"
+        case .failed(let message): "Ошибка: \(message)"
         }
     }
 

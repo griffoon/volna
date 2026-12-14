@@ -527,7 +527,7 @@ struct MacRootView: View {
                                         .frame(width: 18)
                                     Text(playlist.title)
                                         .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                                        .foregroundStyle(selected ? .white : .white.opacity(0.8))
+                                        .foregroundStyle(selected ? .white : .white.opacity(0.74))
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
                                 }
@@ -616,7 +616,7 @@ struct MacRootView: View {
                     .frame(width: 18)
                 Text(title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .white : .white.opacity(0.85))
+                    .foregroundStyle(selected ? .white : .white.opacity(0.74))
                 Spacer()
                 if let badge {
                     Text(badge)
@@ -735,14 +735,14 @@ struct MacRootView: View {
 
     private func push(_ route: MacPushRoute) {
         resetBackSwipe()
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.96)) {
             path.append(route)
         }
     }
 
     private func popRoute() {
         guard !path.isEmpty, backCommit == nil else { return }
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.96)) {
             path.removeLast()
             resetBackSwipe()
         }
@@ -867,7 +867,7 @@ struct MacPlayerDock: View {
                                         openArtist(artist.id.value, artist.name)
                                     }
                                 } label: {
-                                    Text(track.artistLine.lowercased())
+                                    Text(track.artistLine)
                                         .font(Brand.mono(11))
                                         .foregroundStyle(.white.opacity(0.55))
                                         .lineLimit(1)
@@ -901,7 +901,7 @@ struct MacPlayerDock: View {
                                 Task { await session.toggleLike(track) }
                             } label: {
                                 Image(systemName: liked ? "heart.fill" : "heart")
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(liked ? Brand.acid : .white.opacity(0.7))
                                     .frame(width: 30, height: 30)
                                     .contentShape(.rect)
@@ -914,7 +914,7 @@ struct MacPlayerDock: View {
                                 Task { await session.dislike(track) }
                             } label: {
                                 Image(systemName: "hand.thumbsdown")
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(.white.opacity(0.65))
                                     .frame(width: 30, height: 30)
                                     .contentShape(.rect)
@@ -991,7 +991,7 @@ struct MacPlayerDock: View {
                 .frame(width: 210)
 
                 // Right: Inspector buttons + Volume + Mini-Player + Fullscreen
-                HStack(spacing: 10) {
+                HStack(spacing: 4) {
                     ForEach(MacInspectorTab.allCases) { tab in
                         Button {
                             withAnimation(.snappy) {
@@ -999,9 +999,9 @@ struct MacPlayerDock: View {
                             }
                         } label: {
                             Image(systemName: tab.symbol)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(inspector == tab ? Brand.acid : .white.opacity(0.65))
-                                .frame(width: 28, height: 28)
+                                .frame(width: 30, height: 30)
                                 .background(inspector == tab ? Brand.acid.opacity(0.14) : .clear, in: .rect(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
@@ -1184,7 +1184,7 @@ struct MacInspectorPanel: View {
                 case .sound:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
-                            Text("> ГОЛОС (CORE ML)")
+                            Text("Отделение голоса")
                                 .font(Brand.mono(11, weight: .bold))
                                 .foregroundStyle(Brand.acid)
                             VocalSlider()
@@ -1304,7 +1304,7 @@ struct MacDislikeToast: View {
         HStack(spacing: 12) {
             Image(systemName: "hand.thumbsdown.fill")
                 .foregroundStyle(Brand.acid)
-            Text("> dislike: \(track.fullTitle.lowercased())")
+            Text("Больше не рекомендовать «\(track.fullTitle)»")
                 .font(Brand.mono(12, weight: .medium))
                 .foregroundStyle(.white)
                 .lineLimit(1)

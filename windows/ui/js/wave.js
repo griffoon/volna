@@ -18,7 +18,7 @@
     V.on("calm", (on) => V.viz?.setCalm(on));
     V.on("ascii", (on) => V.viz?.setAscii(on));
 
-    const badge = h("span.mac-wave-badge", "> моя волна");
+    const badge = h("span.mac-wave-badge", "Моя волна");
     const tuneBtn = h("button.mac-wave-tune", {
       title: "Настроить волну", "aria-label": "Настроить волну",
       onclick: () => V.openWaveSettings(),
@@ -88,8 +88,8 @@
 
     function render() {
       const track = P.current;
-      const mode = P.isWave ? "моя волна" : (track ? "сейчас играет" : "моя волна");
-      badge.textContent = track ? (P.isPlaying ? `> ${mode}` : `> ${mode} | пауза`) : "> моя волна";
+      const mode = P.isWave || !track ? MY_WAVE : "Сейчас играет";
+      badge.textContent = track && !P.isPlaying ? `${mode} · пауза` : mode;
 
       artistBtn.textContent = track?.artistList?.[0]?.name || track?.artists || MY_WAVE;
       trackBtn.textContent = track ? V.fullTitle(track) : "Нажми «Слушать», чтобы запустить поток";

@@ -103,19 +103,19 @@
   V.pages = {
     genre({ tag, title }) {
       return loader(() => V.invoke("genre", { tag }), result => h("div.content",
-        V.terminalHeader(title, tag),
+        V.terminalHeader(title),
         result.station && h("button.mac-pill-acid", { onclick: () => P.startWave([result.station], title) }, V.icon("waveform"), "Волна"),
         ...[["Плейлисты", result.playlists, V.playlistStack], ["Альбомы", result.albums, V.albumCard],
           ["Артисты", result.artists, V.artistCard]].filter(([, list]) => list.length)
           .flatMap(([name, list, card]) => [V.terminalLabel(name), V.shelf(list.map(card))])));
     },
     liked() {
-      const header = V.terminalHeader("Мне нравится", "loading…");
+      const header = V.terminalHeader("Мне нравится", "Загрузка…");
       const actions = V.terminalActions(() => P.play(P.likedTracks), () => P.play(shuffled(P.likedTracks)));
       const listHost = h("div");
       const filter = h("input.search-input", { type: "search", placeholder: "Найти в любимых", oninput: () => render() });
       const render = () => {
-        header.querySelector(".t-caption").textContent = `> ${P.likedTracks.length} трк`;
+        header.querySelector(".t-caption").textContent = `${P.likedTracks.length} трк`;
         const term = filter.value.trim().toLowerCase();
         const found = P.likedTracks.filter(t => (V.fullTitle(t) + " " + t.artists).toLowerCase().includes(term));
         listHost.replaceChildren(found.length ? V.trackList(found) : h("p", term ? "Ничего не нашлось" : "Пока нет любимых треков"));
@@ -154,7 +154,7 @@
           isOwn ? h("button.action-chip", { onclick: (e) => V.menu.open(e.currentTarget, editMenu(isPublic)) }, V.icon("pencil"), "изменить") : null);
         host.replaceChildren(
           V.collectionHeader({
-            kind: isOwn ? `playlist | ${isPublic ? "public" : "private"}` : "playlist",
+            kind: isOwn ? (isPublic ? "Открытый плейлист" : "Закрытый плейлист") : "Плейлист",
             title, subtitle: `${tracks.length} трк`, cover: playlist.cover,
             play: () => P.play(tracks), shuffle: () => P.play(shuffled(tracks)),
           }),
@@ -220,8 +220,8 @@
     album({ id }) {
       return loader(() => V.invoke("album", { id }), ({ album, tracks }) => h("div.content",
         V.collectionHeader({
-          kind: "album", title: album.title,
-          subtitle: [album.artists, album.year].filter(Boolean).join(" | "), cover: album.cover,
+          kind: "Альбом", title: album.title,
+          subtitle: [album.artists, album.year].filter(Boolean).join(" · "), cover: album.cover,
           play: () => P.play(tracks), shuffle: () => P.play(shuffled(tracks)),
         }),
         h("div.chip-row", V.collectionAction("like", "album", album), V.collectionAction("pin", "album", album),
@@ -264,11 +264,11 @@
   V.albumCard = (album) => h("button.album-card", { onclick: () => V.route.push("album", { id: album.id, title: album.title }) },
     V.cover(album.cover, 300),
     h("div.ac-title", album.title),
-    h("div.ac-sub", (album.artists || "").split(", ")[0].toLowerCase()));
+    h("div.ac-sub", (album.artists || "").split(", ")[0]));
 
   V.artistCard = (artist) => h("button.artist-card", { onclick: () => V.route.push("artist", { id: artist.id, title: artist.name }) },
     V.cover(artist.cover, 200, "round"),
-    h("div.ar-name", artist.name.toLowerCase()));
+    h("div.ar-name", artist.name));
 
   /// A playlist as a playlist: its cover on a stack of sheets, the title and the count.
   V.playlistStack = (playlist) => h("button.pl-stack", { onclick: () => V.route.push("playlist", { ...playlist }) },
@@ -278,9 +278,8 @@
 
   // ---------- Collection tab ----------
   V.buildLibrary = function buildLibrary() {
-    const kicker = h("div.lib-kicker");
     const stats = h("div.lib-stats");
-    const header = h("div.lib-header", kicker, h("div.lib-title", "КОЛЛЕКЦИЯ"), stats);
+    const header = h("div.lib-header", h("div.lib-title", "Коллекция"), stats);
     const wall = likedWall();
     const saved = h("div");
     async function renderSaved() {
@@ -310,13 +309,12 @@
       h("div.pl-title", V.icon("plus"), h("span", "новый плейлист")),
       h("div.pl-count", "создать"));
     const historyRow = h("button.history-row", { onclick: () => V.route.push("history", { title: "История" }) },
-      h("span.acid", "$"), h("span", "history --recent"), h("span.history-more", "история ›"));
+      V.icon("clock"), h("span", "История прослушиваний"), h("span.history-more", "›"));
 
     function renderStats() {
-      kicker.textContent = `> ~/коллекция${V.session?.displayName ? ` | ${V.session.displayName.toLowerCase()}` : ""}`;
       const parts = [`${P.likedTracks.length} трк`];
       if (playlists.length) parts.push(`${playlists.length} плейл.`);
-      stats.textContent = parts.join(" | ");
+      stats.textContent = parts.join(" · ");
     }
 
     V.libraryLoad = async () => {
@@ -324,7 +322,7 @@
       try {
         playlists = await V.invoke("playlists");
         V.emit("playlists", playlists);
-        gridLabel.textContent = `// плейлисты | ${playlists.length}`;
+        gridLabel.textContent = `Плейлисты · ${playlists.length}`;
         grid.replaceChildren(...playlists.map(V.playlistStack), newTile);
       } catch (error) {
         grid.replaceChildren(V.errorBanner(String(error), V.libraryLoad));
@@ -347,7 +345,7 @@
       h("div.lw-rows", ...rows),
       h("div.lw-fade"),
       h("div.lw-bottom",
-        h("div", h("div.lw-label", "// мне нравится"), count, h("div.lw-unit", "треков")),
+        h("div", h("div.lw-label", "Мне нравится"), count, h("div.lw-unit", "треков")),
         h("div.lw-buttons", shuffleBtn, playBtn)));
 
     const speeds = [14, -10, 8];

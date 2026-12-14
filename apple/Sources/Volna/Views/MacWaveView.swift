@@ -159,7 +159,7 @@ struct MacWaveView: View {
                         }
                         .buttonStyle(.plain)
                     } else {
-                        Text("МОЯ ВОЛНА")
+                        Text("Моя волна")
                             .font(Brand.pageTitle)
                             .foregroundStyle(.white)
                         Text("бесконечный поток под твоё настроение")
@@ -363,9 +363,8 @@ struct MacWaveView: View {
     }
 
     private var statusLine: String {
-        let mode = player.isWave ? "моя волна" : (hasTrack ? "сейчас играет" : "моя волна")
-        if !hasTrack { return "> \(mode)" }
-        return player.isPlaying ? "> \(mode)" : "> \(mode) | пауза"
+        let mode = player.isWave || !hasTrack ? "Моя волна" : "Сейчас играет"
+        return hasTrack && !player.isPlaying ? "\(mode) · пауза" : mode
     }
 
     private func loadCharacters() async {

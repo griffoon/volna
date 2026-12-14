@@ -100,7 +100,7 @@ struct CoverDeck: View {
             .overlay(alignment: .bottomLeading) {
                 if let label {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("> \(label)").foregroundStyle(Brand.acid)
+                        Text(label).foregroundStyle(Brand.acid)
                         Text(track.fullTitle).foregroundStyle(.white).lineLimit(1)
                     }
                     .font(Brand.mono(12, weight: .bold))

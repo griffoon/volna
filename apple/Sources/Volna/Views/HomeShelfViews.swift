@@ -27,7 +27,7 @@ struct ShelfGridView<Item: Identifiable, Card: View>: View {
                     }
                 }
                 if isLoadingMore {
-                    Text("> догружаю…")
+                    Text("Догружаю…")
                         .font(Brand.mono(12))
                         .foregroundStyle(Brand.acid)
                         .frame(maxWidth: .infinity)
@@ -111,7 +111,7 @@ struct ReleasesFullView: View {
     private var feed: ReleasesFeed { .shared }
 
     var body: some View {
-        ShelfGridView(title: "Новые релизы", caption: "landing3/new-releases", items: feed.albums,
+        ShelfGridView(title: "Новые релизы", items: feed.albums,
                       card: { album in
                           AppLink(route: .album(album)) { AlbumView(album: album) } label: { AlbumCard(album: album) }
                       },

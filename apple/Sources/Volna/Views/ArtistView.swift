@@ -31,9 +31,9 @@ struct ArtistView: View {
     }
 
     private var bioCaption: String? {
-        if translatedBio != nil { return "genius | перевод" }
+        if translatedBio != nil { return "genius · перевод" }
         if about?.description?.isEmpty == false { return nil }
-        if geniusBio != nil { return translation != nil ? "genius | перевожу…" : "genius" }
+        if geniusBio != nil { return translation != nil ? "genius · перевожу…" : "genius" }
         return nil
     }
 
@@ -127,7 +127,7 @@ struct ArtistView: View {
                     // Discography
                     let discItems = discography.isEmpty ? (info?.albums ?? []) : discography
                     if !discItems.isEmpty {
-                        macAlbumShelf("дискография | \(discItems.count)", discItems)
+                        macAlbumShelf("дискография · \(discItems.count)", discItems)
                     }
 
                     // Compilations
@@ -138,7 +138,7 @@ struct ArtistView: View {
                     // Concerts
                     if !concerts.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            TerminalLabel(text: "концерты | \(concerts.count)")
+                            TerminalLabel(text: "концерты · \(concerts.count)")
                             VStack(spacing: 8) {
                                 ForEach(concerts) { concert in
                                     ConcertRow(concert: concert)
@@ -267,11 +267,11 @@ struct ArtistView: View {
                 }
             }
 
-            albumShelf("дискография | \(discography.count)", discography.isEmpty ? info?.albums : discography)
+            albumShelf("дискография · \(discography.count)", discography.isEmpty ? info?.albums : discography)
             albumShelf("сборники и участие", info?.alsoAlbums)
 
             if !concerts.isEmpty {
-                Section(header: TerminalLabel(text: "концерты | \(concerts.count)")) {
+                Section(header: TerminalLabel(text: "концерты · \(concerts.count)")) {
                     ForEach(concerts) { concert in
                         ConcertRow(concert: concert).terminalRow()
                     }
@@ -691,7 +691,7 @@ private struct ConcertRow: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                 Text([concert.place, concert.date.map { $0.formatted(date: .omitted, time: .shortened) }]
-                        .compactMap { $0 }.joined(separator: " | ").lowercased())
+                        .compactMap { $0 }.joined(separator: " · ").lowercased())
                     .font(Brand.mono(12))
                     .foregroundStyle(.white.opacity(0.55))
                 if let link = concert.afishaUrl.flatMap(URL.init(string:)) {
@@ -717,7 +717,7 @@ private struct BioPlaceholder: View {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini).tint(Brand.acid)
-                    Text("> ищу описание: яндекс | genius")
+                    Text("Загрузка описания…")
                         .font(Brand.mono(11, weight: .medium))
                         .foregroundStyle(Brand.acid)
                 }
@@ -736,7 +736,7 @@ private struct BioPlaceholder: View {
             }
             .accessibilityLabel("Загружаю описание")
         } else {
-            Text("> описание отсутствует")
+            Text("Описание отсутствует")
                 .font(Brand.mono(13))
                 .foregroundStyle(.white.opacity(0.45))
                 .padding(.vertical, 4)

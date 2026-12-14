@@ -43,7 +43,7 @@ struct SettingsView: View {
     private static let repoURL = URL(string: "https://github.com/griffoon/volna")!
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.2"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.3"
     }
 
     var body: some View {
@@ -664,7 +664,7 @@ struct EqualizerView: View {
                 .terminalRow()
             }
 
-            Section(header: TerminalLabel(text: "полосы | дБ")) {
+            Section(header: TerminalLabel(text: "полосы, дБ")) {
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(AudioProcessing.frequencies.indices, id: \.self) { band in
                         bandSlider(band)

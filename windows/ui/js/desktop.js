@@ -43,7 +43,7 @@
     function queue() {
       if (!P.current) { body.replaceChildren(h("p", "Очередь пуста")); return; }
       body.replaceChildren(V.terminalLabel("сейчас"), V.trackRow(P.current, null, () => P.togglePlay()),
-        V.terminalLabel(`далее | ${P.upNext.length}`),
+        V.terminalLabel(`далее · ${P.upNext.length}`),
         ...P.upNext.map((t, i) => V.trackRow(t, i + 1, () => P.jump(P.index + i + 1))));
     }
     function select(id) {

@@ -87,7 +87,7 @@ struct ClipPlayerView: View {
                 VideoPlayer(player: player).ignoresSafeArea()
             } else if failed {
                 VStack(spacing: 14) {
-                    Text("> клип не открылся").font(Brand.mono(14, weight: .bold)).foregroundStyle(Brand.acid)
+                    Text("Клип не открылся").font(Brand.mono(14, weight: .bold)).foregroundStyle(Brand.acid)
                     Button("Найти на YouTube") { openURL(fallback); dismiss() }
                         .buttonStyle(.glassProminent).tint(Brand.acid)
                 }

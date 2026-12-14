@@ -29,7 +29,7 @@ struct ShareCardSheet: View {
         VStack(spacing: 16) {
             #if os(macOS)
             HStack {
-                Text("> карточка трека")
+                Text("Карточка трека")
                     .font(Brand.mono(12, weight: .bold))
                     .foregroundStyle(Brand.acid)
                 Spacer()
@@ -103,7 +103,7 @@ private struct ShareCardPoster: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("> volna | now playing")
+                Text("Волна")
                 Spacer()
                 if let bpm { Text("\(Int(bpm.rounded())) bpm") }
             }

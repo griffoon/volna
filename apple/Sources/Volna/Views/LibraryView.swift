@@ -41,15 +41,15 @@ struct LibraryView: View {
 
                     AppLink(route: .history) { HistoryView() } label: {
                         HStack(spacing: 10) {
-                            Text("$").foregroundStyle(Brand.acid)
-                            Text("history --recent").foregroundStyle(.white)
+                            Image(systemName: "clock").foregroundStyle(Brand.acid)
+                            Text("История прослушиваний").foregroundStyle(.white)
                             Spacer()
-                            Text("история ›").foregroundStyle(.white.opacity(0.5))
+                            Image(systemName: "chevron.right").foregroundStyle(.white.opacity(0.5))
                         }
                         .font(Brand.mono(14, weight: .bold))
                         .padding(.horizontal, 16)
                         .frame(height: 52)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.15), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.1), lineWidth: 1))
                         .padding(.horizontal, 20)
                     }
                     .buttonStyle(.plain)
@@ -75,10 +75,7 @@ struct LibraryView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("> ~/коллекция" + (session.displayName.map { " | \($0.lowercased())" } ?? ""))
-                .font(Brand.mono(11, weight: .medium))
-                .foregroundStyle(Brand.acid)
-            Text("КОЛЛЕКЦИЯ")
+            Text("Коллекция")
                 #if os(macOS)
                 .font(Brand.pageTitle)
                 #else
@@ -99,7 +96,7 @@ struct LibraryView: View {
         var parts = ["\(session.likedRefs.count) трк"]
         if !playlists.isEmpty { parts.append("\(playlists.count) плейл.") }
         if !session.pins.isEmpty { parts.append("\(session.pins.count) закрепл.") }
-        return parts.joined(separator: " | ")
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Pins and presaves as CDs
@@ -130,7 +127,7 @@ struct LibraryView: View {
 
     private var playlistGrid: some View {
         VStack(alignment: .leading, spacing: 14) {
-            TerminalLabel(text: "плейлисты | \(playlists.count)").padding(.horizontal, 20)
+            TerminalLabel(text: "плейлисты · \(playlists.count)").padding(.horizontal, 20)
             #if os(macOS)
             let cols = [GridItem(.adaptive(minimum: Brand.cardSide, maximum: 164), spacing: 14, alignment: .top)]
             #else
@@ -231,7 +228,7 @@ private struct LikedWall: View {
 
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("// мне нравится")
+                    Text("Мне нравится")
                         .font(Brand.mono(12, weight: .bold))
                         .foregroundStyle(Brand.acid)
                     Text(count > 0 ? count.formatted(.number.grouping(.never)) : "----")
@@ -729,7 +726,7 @@ struct PlaylistView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     CollectionHeader(
-                        kind: isOwn ? ((isPublic ?? (playlist.visibility == "public")) ? "playlist | public" : "playlist | private") : "playlist",
+                        kind: isOwn ? ((isPublic ?? (playlist.visibility == "public")) ? "Открытый плейлист" : "Закрытый плейлист") : "Плейлист",
                         title: title ?? playlist.title,
                         subtitle: "\(tracks.count) трк",
                         coverURI: playlist.coverURI,
@@ -753,7 +750,7 @@ struct PlaylistView: View {
             List {
                 Section {
                     CollectionHeader(
-                        kind: isOwn ? ((isPublic ?? (playlist.visibility == "public")) ? "playlist | public" : "playlist | private") : "playlist",
+                        kind: isOwn ? ((isPublic ?? (playlist.visibility == "public")) ? "Открытый плейлист" : "Закрытый плейлист") : "Плейлист",
                         title: title ?? playlist.title,
                         subtitle: "\(tracks.count) трк",
                         coverURI: playlist.coverURI,
@@ -916,7 +913,7 @@ struct AlbumView: View {
 
                 if !moreFromArtist.isEmpty, let artist = mainArtist {
                     VStack(alignment: .leading, spacing: 14) {
-                        TerminalLabel(text: "ещё у \(artist.name.lowercased())")
+                        TerminalLabel(text: "ещё у \(artist.name)")
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .top, spacing: 16) {
                                 ForEach(moreFromArtist) { other in
@@ -959,10 +956,10 @@ struct AlbumView: View {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     CollectionHeader(
-                        kind: "album",
+                        kind: "Альбом",
                         title: album.title,
                         subtitle: [album.artists?.map(\.name).joined(separator: ", "), album.year.map(String.init)]
-                            .compactMap { $0 }.joined(separator: " | "),
+                            .compactMap { $0 }.joined(separator: " · "),
                         coverURI: album.coverUri
                     ) {
                         player.play(tracks)
@@ -988,7 +985,7 @@ struct AlbumView: View {
                         }
                     }
                 } header: {
-                    TerminalLabel(text: "ещё у \(artist.name.lowercased())")
+                    TerminalLabel(text: "ещё у \(artist.name)")
                 }
             }
 
@@ -1028,7 +1025,7 @@ struct AlbumView: View {
                     .shadow(color: .black.opacity(0.55), radius: 22, y: 10)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("альбом" + (album.year.map { " | \($0)" } ?? ""))
+                    Text("Альбом" + (album.year.map { " · \($0)" } ?? ""))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Brand.acid)
 
@@ -1163,7 +1160,7 @@ struct AlbumView: View {
             let saved = session.isPresaved(dated)
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("> скоро").font(Brand.mono(11, weight: .bold)).foregroundStyle(Brand.acid)
+                    Text("Скоро").font(Brand.mono(11, weight: .bold)).foregroundStyle(Brand.acid)
                     Text("выйдет \(day.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU"))))")
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                 }
@@ -1279,7 +1276,7 @@ struct CollectionHeader: View {
                     .contentShape(.rect)
                     .onTapGesture { if let onCoverTap { Haptics.tap(); onCoverTap() } }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("> type: \(kind)")
+                    Text(kind)
                         .font(Brand.mono(11, weight: .medium))
                         .foregroundStyle(Brand.acid)
                     Text(title)
@@ -1288,7 +1285,7 @@ struct CollectionHeader: View {
                         .lineLimit(3)
                         .minimumScaleFactor(0.6)
                     if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle.lowercased())
+                        Text(subtitle)
                             .font(Brand.mono(12))
                             .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(2)

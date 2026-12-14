@@ -41,7 +41,7 @@
       else if (line && !line.startsWith("#") && bullets.length && /^\s/.test(raw)) bullets[bullets.length - 1] += ` ${line}`;
     }
     const items = bullets.map((b) => h("li", b));
-    return items.length ? h("ul.whats-new", ...items) : h("div.whats-new-empty", "> без подробностей");
+    return items.length ? h("ul.whats-new", ...items) : h("div.whats-new-empty", "Без подробностей");
   }
 
   function showWhatsNew(info) {
@@ -90,8 +90,8 @@
     if (!offer) return;
     const mb = (offer.size / 1048576).toFixed(1);
     text.textContent = offer.version === offer.current
-      ? `> можно установить Волну ${offer.version} | ${mb} МБ`
-      : `> доступна ${offer.version} (у тебя ${offer.current}) | ${mb} МБ`;
+      ? `Можно установить Волну ${offer.version} · ${mb} МБ`
+      : `Доступна ${offer.version} (у тебя ${offer.current}) · ${mb} МБ`;
     goBtn.textContent = offer.portable ? "установить" : "обновить";
   }
   function openOfferNotes() {
@@ -109,10 +109,10 @@
     if (installing || !offer) return;
     installing = true;
     goBtn.disabled = true;
-    text.textContent = "> скачиваю… 0%";
+    text.textContent = "Скачиваю… 0%";
     try {
       await V.invoke("install_update", { version: offer.version });
-      text.textContent = "> запускаю установщик…";
+      text.textContent = "Запускаю установщик…";
     } catch (error) {
       installing = false;
       goBtn.disabled = false;
@@ -121,7 +121,7 @@
     }
   }
   V.listen("update-progress", (event) => {
-    if (installing) text.textContent = event.payload >= 1 ? "> ставлю…" : `> скачиваю… ${Math.round(event.payload * 100)}%`;
+    if (installing) text.textContent = event.payload >= 1 ? "Ставлю…" : `Скачиваю… ${Math.round(event.payload * 100)}%`;
   });
 
   /// Asks GitHub for a newer version. `manual` also reports «уже последняя».
@@ -129,7 +129,7 @@
     try {
       const found = await V.invoke("check_update");
       if (!found) {
-        if (manual) V.toast("> у тебя последняя версия");
+        if (manual) V.toast("У тебя последняя версия");
         return;
       }
       offer = found;

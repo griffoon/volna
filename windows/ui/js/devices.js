@@ -30,9 +30,9 @@
     return "desktop";
   }
 
-  const statusLine = (status) => (status.startsWith("failed")
-    ? `ynison: ${status.slice(8)}`
-    : `ynison: ${{ idle: "offline", connecting: "connecting…", connected: "connected" }[status] || status}`);
+  const statusLine = (status) => status.startsWith("failed")
+    ? `Ошибка подключения: ${status.slice(8)}`
+    : ({ idle: "Нет подключения", connecting: "Подключение…", connected: "Подключено" }[status] || status);
 
   /// Plays the other device's queue here from the same track and second, then pauses it there.
   async function takeOver(button) {
@@ -74,7 +74,7 @@
         const take = h("button.btn-acid.dev-take", { onclick: (e) => takeOver(e.currentTarget) }, V.icon("desktop"), h("span", "ПОДХВАТИТЬ ЗДЕСЬ"));
         parts.push(V.terminalLabel("сейчас играет"), h("div.dev-now",
           h("div.dev-top", V.cover(playing.coverUrl, 300, "dev-cover"),
-            h("div", h("div.dev-where", `> ${active.title.toLowerCase()}`), h("div.dev-title", playing.title))),
+            h("div", h("div.dev-where", active.title), h("div.dev-title", playing.title))),
           h("div.dev-bar", h("div.dev-track"), progressFill),
           times,
           h("div.dev-controls",
@@ -85,15 +85,15 @@
       } else {
         progressFill = null;
       }
-      parts.push(V.terminalLabel(`в сети | ${s.devices.length}`));
+      parts.push(V.terminalLabel(`в сети · ${s.devices.length}`));
       if (!s.devices.length) {
-        parts.push(h("div.feed-empty", "> других устройств нет. Открой Яндекс Музыку на телефоне или Станции."));
+        parts.push(h("div.feed-empty", "Других устройств нет. Открой Яндекс Музыку на телефоне или Станции."));
       }
       for (const device of s.devices) {
         const isActive = device.id === s.activeDeviceId;
         parts.push(h(`div.dev-row${isActive ? ".active" : ""}`, V.icon(deviceIcon(device)),
           h("div", h("div.dev-name", device.title),
-            h("div.dev-state", isActive ? "> активно" : device.isOffline ? "> не в сети" : "> в сети"))));
+            h("div.dev-state", isActive ? "Активно" : device.isOffline ? "Не в сети" : "В сети"))));
       }
       parts.push(h("div.dev-note", "Волна подключается как пульт: видит и переключает музыку на других устройствах и умеет забрать её к себе. То, что играет здесь, другие устройства пока не видят."));
       root.replaceChildren(...parts);

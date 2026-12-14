@@ -91,11 +91,12 @@ struct RecentCard: View {
                 }
             }
             .frame(width: side, height: side)
+            .shelfArtwork()
             Text(context.title)
                 .font(titleFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            Text("> \(context.kind)")
+            Text(context.kind)
                 #if os(macOS)
                 .font(Brand.cardCaption)
                 #else
@@ -112,14 +113,33 @@ struct HistoryView: View {
     @Environment(Session.self) private var session
     @Environment(PlayerEngine.self) private var player
     @State private var days: [MusicHistory.Day] = []
+    #if os(macOS)
+    @State private var activity: ListeningActivity?
+    #endif
     @State private var loaded = false
     @State private var error: String?
 
+    private var isEmpty: Bool {
+        #if os(macOS)
+        days.isEmpty && (activity?.total ?? 0) == 0
+        #else
+        days.isEmpty
+        #endif
+    }
+
     var body: some View {
         List {
-            TerminalHeader(title: "История", caption: "music-history")
+            TerminalHeader(title: "История")
                 .terminalRow()
                 .listRowSeparator(.hidden)
+
+            #if os(macOS)
+            if let activity, activity.total > 0 {
+                ListeningCalendar(activity: activity)
+                    .terminalRow()
+                    .listRowSeparator(.hidden)
+            }
+            #endif
 
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
                 Section {
@@ -127,7 +147,7 @@ struct HistoryView: View {
                         let tracks = group.tracks.compactMap(\.track)
                         if let context = group.context.flatMap(RecentContext.init) {
                             RecentContextLink(context: context) {
-                                Text("// \(context.kind): \(context.title.lowercased())")
+                                Text("\(context.kind): \(context.title)")
                                     .font(Brand.mono(11, weight: .bold))
                                     .foregroundStyle(.white.opacity(0.55))
                                     .lineLimit(1)
@@ -155,8 +175,8 @@ struct HistoryView: View {
         .terminalPage()
         .overlay {
             if !loaded { ProgressView().tint(Brand.acid) }
-            if loaded && days.isEmpty && error == nil {
-                Text("> история пуста").font(Brand.mono(12)).foregroundStyle(.white.opacity(0.5))
+            if loaded && isEmpty && error == nil {
+                Text("История пуста").font(Brand.mono(12)).foregroundStyle(.white.opacity(0.5))
             }
             if let error { ErrorBanner(message: error) { Task { await load() } } }
         }
@@ -168,7 +188,13 @@ struct HistoryView: View {
     private func load() async {
         guard let client = session.client else { return }
         do {
-            days = try await client.musicHistory().days
+            let history = try await client.musicHistory().days
+            #if os(macOS)
+            activity = ListeningActivity(history: history)
+            #endif
+            days = history.filter { day in
+                day.groups.contains { $0.context != nil || $0.tracks.contains { $0.track != nil } }
+            }
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -216,7 +242,7 @@ struct SimilarTracksView: View {
         .overlay {
             if !loaded { ProgressView().tint(Brand.acid) }
             if loaded && tracks.isEmpty && error == nil {
-                Text("> похожих не нашлось").font(Brand.mono(12)).foregroundStyle(.white.opacity(0.5))
+                Text("Похожих не нашлось").font(Brand.mono(12)).foregroundStyle(.white.opacity(0.5))
             }
             if let error { ErrorBanner(message: error) { Task { await load() } } }
         }
@@ -271,7 +297,7 @@ struct TrackAboutView: View {
                     Button {
                         router.destination = .album(album)
                     } label: {
-                        row("альбом", album.title + (album.year.map { " | \($0)" } ?? ""))
+                        row("альбом", album.title + (album.year.map { " · \($0)" } ?? ""))
                     }
                     .buttonStyle(.plain)
                     .terminalRow()
@@ -285,7 +311,7 @@ struct TrackAboutView: View {
 
             Section(header: TerminalLabel(text: "авторы")) {
                 if credits.isEmpty {
-                    Text(loaded ? "> Яндекс не указал авторов" : "> загружаю…")
+                    Text(loaded ? "Яндекс не указал авторов" : "Загружаю…")
                         .font(Brand.mono(12))
                         .foregroundStyle(.white.opacity(0.5))
                         .terminalRow()

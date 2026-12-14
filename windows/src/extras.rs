@@ -24,6 +24,8 @@ pub struct RecentContext {
 
 #[derive(Serialize, Clone, Debug)]
 pub struct HistoryGroup {
+    /// The service returns track entries beyond the fullModelsCount limit.
+    pub listens: usize,
     pub context: Option<RecentContext>,
     pub tracks: Vec<TrackView>,
 }
@@ -120,18 +122,22 @@ fn history_days(result: &Value) -> Vec<HistoryDay> {
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
-                .map(|group| HistoryGroup {
-                    context: group.get("context").and_then(recent_context),
-                    tracks: group
+                .map(|group| {
+                    let entries = group
                         .get("tracks")
                         .and_then(Value::as_array)
                         .into_iter()
                         .flatten()
-                        .filter(|t| t.get("type").and_then(Value::as_str) == Some("track"))
-                        .filter_map(|t| t.pointer("/data/fullModel").and_then(models::track_view))
-                        .collect(),
+                        .filter(|t| t.get("type").and_then(Value::as_str) == Some("track"));
+                    HistoryGroup {
+                        context: group.get("context").and_then(recent_context),
+                        listens: entries.clone().count(),
+                        tracks: entries
+                            .filter_map(|t| t.pointer("/data/fullModel").and_then(models::track_view))
+                            .collect(),
+                    }
                 })
-                .filter(|g| g.context.is_some() || !g.tracks.is_empty())
+                .filter(|g| g.context.is_some() || g.listens > 0)
                 .collect(),
         })
         .filter(|d| !d.groups.is_empty())
@@ -361,6 +367,17 @@ mod tests {
         let group = &days[0].groups[0];
         assert_eq!(group.context.as_ref().map(|c| c.title.as_str()), Some("Моя волна"));
         assert_eq!(group.tracks.len(), 1);
+        assert_eq!(group.listens, 2);
+    }
+
+    #[test]
+    fn history_counts_repeats_without_full_models() {
+        let result = json!({"historyTabs": [{"date": "2026-11-06", "items": [{
+            "tracks": [{"type":"track"}, {"type":"track"}, {"type":"album"}]
+        }]}]});
+        let days = history_days(&result);
+        assert_eq!(days[0].groups[0].listens, 2);
+        assert!(days[0].groups[0].tracks.is_empty());
     }
 
     #[test]

@@ -51,7 +51,7 @@ struct MetatagView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 14) {
-                    TerminalHeader(title: metatag?.title?.fullTitle ?? metatag?.title?.title ?? title, caption: "tag: \(tag)")
+                    TerminalHeader(title: metatag?.title?.fullTitle ?? metatag?.title?.title ?? title)
                     if let station = metatag?.stationId {
                         Button {
                             Haptics.launch()
@@ -120,7 +120,7 @@ struct MetatagView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 14) {
-                    TerminalHeader(title: metatag?.title?.fullTitle ?? metatag?.title?.title ?? title, caption: "tag: \(tag)")
+                    TerminalHeader(title: metatag?.title?.fullTitle ?? metatag?.title?.title ?? title)
                     if let station = metatag?.stationId {
                         Button {
                             Haptics.launch()

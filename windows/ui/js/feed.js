@@ -43,11 +43,11 @@
     let loading = false;
     const grid = h("div.card-grid", albums.map(V.albumCard));
     const more = h("div.more-line");
-    const content = h("div.content", V.terminalHeader("Новые релизы", "landing3/new-releases"), grid, more);
+    const content = h("div.content", V.terminalHeader("Новые релизы"), grid, more);
     async function loadMore() {
       if (loading || albums.length >= ids.length) return;
       loading = true;
-      more.textContent = "> догружаю…";
+      more.textContent = "Догружаю…";
       try {
         const next = ids.slice(albums.length, albums.length + RELEASES_PAGE);
         const page = await V.invoke("albums", { ids: next });
@@ -124,7 +124,7 @@
       }
       if (home.generated.length) {
         sections.push(section("собрано для тебя",
-          pushGrid("Собрано для тебя", "feed | generated", home.generated, V.feedPlaylistCard),
+          pushGrid("Собрано для тебя", null, home.generated, V.feedPlaylistCard),
           () => shelfOf(home.generated.map(V.feedPlaylistCard))));
       }
       for (const event of home.events) {
@@ -153,7 +153,7 @@
           pushTracks("Чарт", `топ ${home.chart.length}`, home.chart, true),
           () => trackBlock(home.chart.slice(0, CHART_PREVIEW), true)));
       }
-      body.replaceChildren(...(sections.length ? sections : [h("div.feed-empty", "> подборки не загрузились")]));
+      body.replaceChildren(...(sections.length ? sections : [h("div.feed-empty", "Подборки не загрузились")]));
       // Keep the playing row marked as the track changes.
       const rows = V.$$(".track-row", body);
       const off = V.on("player", () => (body.isConnected ? rows.forEach((r) => r._mark?.()) : off()));
@@ -173,7 +173,7 @@
         ]);
         render(home, days);
       } catch (error) {
-        body.replaceChildren(h("div.feed-empty", "> подборки не загрузились"), V.errorBanner(String(error), () => load(true)));
+        body.replaceChildren(h("div.feed-empty", "Подборки не загрузились"), V.errorBanner(String(error), () => load(true)));
       } finally {
         loading = false;
         refresh.disabled = false;

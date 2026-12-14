@@ -144,6 +144,7 @@ window.V = window.V || {};
     spring: V.spring(0.4, 0),
     bouncy: V.spring(0.55, 0.3),
     drawer: V.spring(0.35, 0.2),
+    page: V.spring(0.26, 0),
     sheet: V.spring(0.45, 0),
     soft: V.spring(0.55, 0),
   };

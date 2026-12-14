@@ -62,7 +62,7 @@ struct TrackRow: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(isCurrent ? Brand.acid : .white)
                     .lineLimit(1)
-                Text(track.artistLine.lowercased())
+                Text(track.artistLine)
                     .font(Brand.mono(12))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
@@ -189,7 +189,7 @@ struct TerminalHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let caption {
-                Text("> " + caption)
+                Text(caption)
                     .font(Brand.mono(11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -208,19 +208,20 @@ struct TerminalHeader: View {
     }
 }
 
-/// Section label like `// плейлисты | 12`.
+/// Shared section heading.
 struct TerminalLabel: View {
     let text: String
 
     var body: some View {
-        Text("// " + text)
+        Text(text.prefix(1).uppercased() + text.dropFirst())
             #if os(macOS)
             .font(Brand.sectionTitle)
+            .foregroundStyle(.white)
             .accessibilityAddTraits(.isHeader)
             #else
             .font(Brand.mono(12, weight: .bold))
-            #endif
             .foregroundStyle(Brand.acid)
+            #endif
             .textCase(nil)
     }
 }
@@ -233,14 +234,14 @@ struct TerminalActions: View {
     var body: some View {
         HStack(spacing: 10) {
             Button(action: { Haptics.thump(); play() }) {
-                Label("СЛУШАТЬ", systemImage: "play.fill")
+                Label("Слушать", systemImage: "play.fill")
                     .font(Brand.mono(13, weight: .bold))
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(Brand.ink)
                     .background(Brand.acid, in: .capsule)
             }
             Button(action: { Haptics.tap(); shuffle() }) {
-                Label("ВПЕРЕМЕШКУ", systemImage: "shuffle")
+                Label("Вперемешку", systemImage: "shuffle")
                     .font(Brand.mono(13, weight: .bold))
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundStyle(.white)

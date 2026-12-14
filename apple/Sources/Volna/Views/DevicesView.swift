@@ -21,9 +21,9 @@ struct DevicesView: View {
                 }
             }
 
-            Section(header: TerminalLabel(text: "в сети | \(ynison.snapshot.devices.count)")) {
+            Section(header: TerminalLabel(text: "в сети · \(ynison.snapshot.devices.count)")) {
                 if ynison.snapshot.devices.isEmpty {
-                    Text("> других устройств нет. Открой Яндекс Музыку на ПК или Станции.")
+                    Text("Других устройств нет. Открой Яндекс Музыку на ПК или Станции.")
                         .font(Brand.mono(12))
                         .foregroundStyle(.white.opacity(0.5))
                         .terminalRow()
@@ -36,7 +36,7 @@ struct DevicesView: View {
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(device.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-                            Text(device.id == ynison.snapshot.activeDeviceID ? "> активно" : (device.isOffline ? "> не в сети" : "> в сети"))
+                            Text(device.id == ynison.snapshot.activeDeviceID ? "Активно" : (device.isOffline ? "Не в сети" : "В сети"))
                                 .font(Brand.mono(11))
                                 .foregroundStyle(.white.opacity(0.5))
                         }
@@ -64,10 +64,10 @@ struct DevicesView: View {
 
     private var statusLine: String {
         switch ynison.status {
-        case .idle: "ynison: offline"
-        case .connecting: "ynison: connecting…"
-        case .connected: "ynison: connected"
-        case .failed(let reason): "ynison: \(reason.lowercased())"
+        case .idle: "Нет подключения"
+        case .connecting: "Подключение…"
+        case .connected: "Подключено"
+        case .failed(let reason): "Ошибка подключения: \(reason)"
         }
     }
 
@@ -77,7 +77,7 @@ struct DevicesView: View {
                 CoverImage(uri: playing.coverURL, size: 300)
                     .frame(width: 72, height: 72)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("> \(device.title.lowercased())").font(Brand.mono(11, weight: .bold)).foregroundStyle(Brand.acid)
+                    Text(device.title).font(Brand.mono(11, weight: .bold)).foregroundStyle(Brand.acid)
                     Text(playing.title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).lineLimit(2)
                 }
             }

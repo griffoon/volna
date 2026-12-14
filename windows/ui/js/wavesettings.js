@@ -48,7 +48,7 @@
       h("div.ws-fade"),
       h("div.ws-column",
         h("div.ws-top", reset, closeBtn),
-        h("div.ws-head", h("div.ws-kicker", "> моя волна будет"), summary),
+        h("div.ws-head", h("div.ws-kicker", "Моя волна будет"), summary),
         groupsHost,
         stationsHost,
         launch));
@@ -82,7 +82,7 @@
       renderGroups();
       if (settings.stations.length) {
         stationsHost.replaceChildren(
-          h("div.ws-kicker", "> или сразу под занятие"),
+          h("div.ws-kicker", "Или сразу под занятие"),
           h("div.ws-chips", settings.stations.map((station) => h("button.ws-chip", {
             onclick: () => { V.sheet.close(); P.startWave([station.seed], station.name); },
           }, V.icon("radiowaves"), station.name.toLowerCase()))));

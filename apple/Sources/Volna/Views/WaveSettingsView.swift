@@ -81,7 +81,7 @@ struct WaveSettingsView: View {
 
     // MARK: Headline
 
-    /// What you'll get, big: «ВЕСЁЛОЕ | ЛЮБИМОЕ» or just «МОЯ ВОЛНА» when nothing is narrowed.
+    /// What you'll get, big: «ВЕСЁЛОЕ | ЛЮБИМОЕ» or just «Моя волна» when nothing is narrowed.
     private var headline: some View {
         VStack(spacing: 6) {
             #if os(macOS)
@@ -103,7 +103,7 @@ struct WaveSettingsView: View {
             }
             .padding(.top, 8)
             #endif
-            Text("> моя волна будет")
+            Text("Моя волна будет")
                 .font(Brand.mono(12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Text(summary.uppercased())
@@ -190,7 +190,7 @@ struct WaveSettingsView: View {
         let stations = (settings.blocks ?? []).flatMap { $0.items ?? [] }
         return VStack(alignment: .leading, spacing: 8) {
             if !stations.isEmpty {
-                Text("> или сразу под занятие")
+                Text("Или сразу под занятие")
                     .font(Brand.mono(11))
                     .foregroundStyle(.white.opacity(0.5))
                     .padding(.horizontal, 4)

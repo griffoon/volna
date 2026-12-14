@@ -470,7 +470,7 @@ struct MacMiniPlayerView: View {
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                            Text((player.current?.artistLine ?? "нажми play").lowercased())
+                            Text(player.current?.artistLine ?? "Нажми «Слушать»")
                                 .font(Brand.mono(10))
                                 .foregroundStyle(.white.opacity(0.7))
                                 .lineLimit(1)

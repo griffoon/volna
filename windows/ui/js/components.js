@@ -105,7 +105,7 @@
       onkeydown: (event) => { if (event.key === "Enter") onPlay(); },
     },
       lead,
-      h("div.tr-text", title, h("div.tr-artist", (track.artists || "").toLowerCase())),
+      h("div.tr-text", title, h("div.tr-artist", track.artists || "")),
       h("div.tr-time", track.durationMs ? V.time(track.durationMs / 1000) : ""),
       h("button.tr-more", {
         title: "Ещё",
@@ -144,24 +144,24 @@
   };
 
   // ---------- terminal styling ----------
-  V.terminalLabel = (text) => h("div.t-label", `// ${text}`);
+  V.terminalLabel = (text) => h("div.t-label", { role: "heading", "aria-level": "2" }, text.charAt(0).toUpperCase() + text.slice(1));
 
   V.terminalHeader = (title, caption) => h("div.t-header",
-    caption ? h("div.t-caption", `> ${caption}`) : null,
+    caption ? h("div.t-caption", caption) : null,
     h("div.t-title", title));
 
   V.terminalActions = (play, shuffle) => h("div.t-actions",
-    h("button.btn-acid", { onclick: play }, V.glyph("play", 13), "СЛУШАТЬ"),
-    h("button.btn-outline", { onclick: shuffle }, V.icon("shuffle"), "ВПЕРЕМЕШКУ"));
+    h("button.btn-acid", { onclick: play }, V.glyph("play", 13), "Слушать"),
+    h("button.btn-outline", { onclick: shuffle }, V.icon("shuffle"), "Вперемешку"));
 
   /// Cover on the left, type tag and display title on the right, actions below (CollectionHeader).
   V.collectionHeader = ({ kind, title, subtitle, cover, play, shuffle }) => h("div.c-header",
     h("div.c-top",
       V.cover(cover, 400, "c-cover"),
       h("div.c-text",
-        h("div.c-kind", `> type: ${kind}`),
+        h("div.c-kind", kind),
         h("div.c-title", title),
-        subtitle ? h("div.c-sub", subtitle.toLowerCase()) : null)),
+        subtitle ? h("div.c-sub", subtitle) : null)),
     V.terminalActions(play, shuffle));
 
   V.errorBanner = (message, retry) => h("div.error-banner",
@@ -227,8 +227,8 @@
   V.trackMenu = (track, extra = []) => {
     const liked = P.isLiked(track);
     const items = [
-      { label: "Играть следующим", icon: "playNext", action: () => { P.playNext(track); V.toast("> следующим"); } },
-      { label: "В конец очереди", icon: "playLast", action: () => { P.enqueue(track); V.toast("> в очереди"); } },
+      { label: "Играть следующим", icon: "playNext", action: () => { P.playNext(track); V.toast("Следующим"); } },
+      { label: "В конец очереди", icon: "playLast", action: () => { P.enqueue(track); V.toast("В очереди"); } },
       "-",
       { label: "Похожие треки", icon: "album", action: () => V.route.destination("similar", { track }) },
       { label: "Волна по треку", icon: "radiowaves", action: () => P.startWave([`track:${track.id}`], "Волна по треку") },
@@ -289,7 +289,7 @@
       const page = stack.pop();
       stack[stack.length - 1].classList.remove("behind");
       page.classList.add("entering");
-      setTimeout(() => page.remove(), V.springs.sheet.ms);
+      setTimeout(() => page.remove(), V.springs.page.ms);
       V.emit("navigated", tab);
       return true;
     },

@@ -52,9 +52,9 @@
   V.share = async (link) => {
     try {
       await navigator.clipboard.writeText(link);
-      V.toast("> ссылка скопирована");
+      V.toast("Ссылка скопирована");
     } catch (_) {
-      V.toast("> не получилось скопировать");
+      V.toast("Не получилось скопировать");
     }
   };
 
@@ -98,7 +98,7 @@
   }
 
   V.openClip = async (track) => {
-    V.toast("> ищу клип…");
+    V.toast("Ищу клип…");
     try {
       const clip = await V.clipFor(track);
       if (clip.found && P.isPlaying) P.togglePlay();
@@ -124,7 +124,7 @@
       ? V.cover(context.cover, 300, context.kind === "artist" ? "round" : "")
       : h("div.recent-wave", V.icon("radiowaves")),
     h("div.ac-title", context.title),
-    h("div.ac-sub", `> ${KIND_TITLES[context.kind] || context.kind}`));
+    h("div.ac-sub", KIND_TITLES[context.kind] || context.kind));
 
   /// Up to `limit` distinct contexts from the newest history.
   V.recentContexts = (days, limit = 12) => {
@@ -155,6 +155,44 @@
     return date.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
   }
 
+  // Use local dates so a change of timezone or daylight saving never shifts a cell.
+  function listeningCalendar(days, now = new Date()) {
+    const counts = new Map();
+    for (const day of days) {
+      if (!day.date) continue;
+      for (const group of day.groups) {
+        counts.set(day.date, (counts.get(day.date) || 0) + (group.listens ?? group.tracks.length));
+      }
+    }
+    const weeks = 26;
+    const offset = (weeks - 1) * 7 + (now.getDay() + 6) % 7;
+    const grid = h("div.activity-grid");
+    const label = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+    const month = new Intl.DateTimeFormat("ru-RU", { month: "short" });
+    const pad = n => String(n).padStart(2, "0");
+    let total = 0;
+    for (let i = 0; i <= offset; i++) {
+      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i - offset, 12);
+      const key = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+      const count = counts.get(key);
+      const detail = count == null ? "нет данных" : `прослушиваний — ${count}`;
+      const hint = `${label.format(date)}, ${detail}`;
+      total += count ?? 0;
+      const level = count == null ? "unknown" : count > 30 ? 4 : count > 15 ? 3 : count > 5 ? 2 : count > 0 ? 1 : 0;
+      const cell = h("div.activity-cell", { title: hint, role: "img", "aria-label": hint, "data-level": level });
+      if (i % 7 === 0 && date.getDate() <= 7) {
+        cell.append(h("span.activity-month", month.format(date).slice(0, 3)));
+      }
+      grid.append(cell);
+    }
+    if (!total) return null;
+    return h("section.activity",
+      h("div.activity-title", "Прослушивания за 26 недель", h("span", total.toLocaleString("ru-RU"))),
+      grid,
+      h("div.activity-key", h("span", "Контур — нет данных"), "Меньше",
+        [0, 1, 2, 3, 4].map(level => h("i.activity-cell", { "data-level": level })), "Больше"));
+  }
+
   // ---------- pages ----------
   const loaderPage = (load, render) => {
     const box = h("div.loader-box", V.loading());
@@ -171,14 +209,17 @@
   };
 
   V.pages.history = () => loaderPage(() => V.invoke("history"), (days) => {
-    const content = h("div.content", V.terminalHeader("История", "music-history"));
-    if (!days.length) content.append(h("div.feed-empty", "> история пуста"));
-    for (const day of days) {
+    const content = h("div.content", V.terminalHeader("История"));
+    const calendar = listeningCalendar(days);
+    if (calendar) content.append(calendar);
+    const visibleDays = days.filter(day => day.groups.some(group => group.context || group.tracks.length));
+    if (!calendar && !visibleDays.length) content.append(h("div.feed-empty", "История пуста"));
+    for (const day of visibleDays) {
       content.append(V.terminalLabel(dayTitle(day.date)));
       for (const group of day.groups) {
         if (group.context) {
           content.append(h("button.history-context", { onclick: () => V.openContext(group.context) },
-            `// ${KIND_TITLES[group.context.kind] || group.context.kind}: ${group.context.title.toLowerCase()}`));
+            `${KIND_TITLES[group.context.kind] || group.context.kind}: ${group.context.title}`));
         }
         if (group.tracks.length) content.append(V.trackList(group.tracks));
       }
@@ -189,15 +230,15 @@
   V.pages.similar = ({ track }) => loaderPage(() => V.invoke("similar_tracks", { trackId: track.id }), (tracks) => h("div.content",
     V.terminalHeader("Похожие", `на: ${V.fullTitle(track).toLowerCase()} — ${track.artists.toLowerCase()}`),
     V.terminalActions(() => P.play(tracks), () => P.play([...tracks].sort(() => Math.random() - 0.5))),
-    tracks.length ? V.trackList(tracks) : h("div.feed-empty", "> похожих не нашлось")));
+    tracks.length ? V.trackList(tracks) : h("div.feed-empty", "Похожих не нашлось")));
 
   V.pages.about = ({ track }) => {
-    const credits = h("div", h("div.feed-empty", "> загружаю…"));
+    const credits = h("div", h("div.feed-empty", "Загружаю…"));
     V.invoke("credits", { trackId: track.id }).then((list) => {
       credits.replaceChildren(...(list.length
         ? list.map((c) => aboutRow(c.title.toLowerCase(), c.value))
-        : [h("div.feed-empty", "> Яндекс не указал авторов")]));
-    }).catch(() => credits.replaceChildren(h("div.feed-empty", "> Яндекс не указал авторов")));
+        : [h("div.feed-empty", "Яндекс не указал авторов")]));
+    }).catch(() => credits.replaceChildren(h("div.feed-empty", "Яндекс не указал авторов")));
     return h("div.content",
       h("div.about-head", V.cover(track.cover, 300, "about-cover"),
         h("div", h("div.about-title", V.fullTitle(track)), h("div.about-artist", track.artists.toLowerCase()))),
@@ -225,7 +266,7 @@
           const created = await V.invoke("create_playlist", { title, public: false });
           await V.invoke("add_to_playlist", { id: created.id, trackId: track.id, albumId: track.albumId ?? null });
           V.sheet.close();
-          V.toast(`> добавлено в «${created.title}»`);
+          V.toast(`Добавлено в «${created.title}»`);
           V.libraryLoad?.();
         } catch (error) {
           V.emit("error", String(error));
@@ -238,7 +279,7 @@
         try {
           await V.invoke("add_to_playlist", { id: playlist.id, trackId: track.id, albumId: track.albumId ?? null });
           V.sheet.close();
-          V.toast(`> добавлено в «${playlist.title}»`);
+          V.toast(`Добавлено в «${playlist.title}»`);
         } catch (error) {
           row.disabled = false;
           row.lastChild.remove();
@@ -296,7 +337,7 @@
 
     ctx.fillStyle = accent;
     ctx.font = "bold 30px ui-monospace, Consolas, monospace";
-    ctx.fillText("> volna | now playing", PAD, PAD);
+    ctx.fillText("Волна", PAD, PAD);
 
     const side = 600, x = (POSTER_W - side) / 2, y = PAD + 30 + 44;
     try {
@@ -350,9 +391,9 @@
     copyBtn.onclick = () => canvas.toBlob(async (blob) => {
       try {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        V.toast("> карточка скопирована");
+        V.toast("Карточка скопирована");
       } catch (_) {
-        V.toast("> не получилось скопировать");
+        V.toast("Не получилось скопировать");
       }
     }, "image/png");
     saveBtn.onclick = () => {

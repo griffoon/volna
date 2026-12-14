@@ -39,7 +39,7 @@ struct HomeSections: View {
                     .foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
                 #else
-                Text("> рекомендации")
+                Text("Рекомендации")
                     .font(Brand.mono(12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
                 #endif
@@ -69,7 +69,7 @@ struct HomeSections: View {
 
             if !generated.isEmpty {
                 shelf("собрано для тебя", open: {
-                    ShelfGridView(title: "Собрано для тебя", caption: "feed | generated", items: generated) { playlist in
+                    ShelfGridView(title: "Собрано для тебя", items: generated) { playlist in
                         AppLink(route: .playlist(playlist)) { PlaylistView(playlist: playlist) } label: { PlaylistCard(playlist: playlist) }
                     }
                 }) {
@@ -126,7 +126,7 @@ struct HomeSections: View {
             }
 
             if loaded && generated.isEmpty && events.isEmpty && releases.isEmpty && chart.isEmpty {
-                Text("> подборки не загрузились")
+                Text("Подборки не загрузились")
                     .font(Brand.mono(12))
                     .foregroundStyle(.white.opacity(0.5))
                     .padding(.horizontal, 20)
@@ -263,6 +263,30 @@ struct HomeSections: View {
     }
 }
 
+extension View {
+    @ViewBuilder
+    func shelfArtwork() -> some View {
+        #if os(macOS)
+        modifier(ShelfHighlight())
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct ShelfHighlight: ViewModifier {
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: Brand.acid.opacity(hovered ? 0.22 : 0), radius: 6)
+            .onHover { hovered = $0 }
+            .animation(.easeOut(duration: 0.14), value: hovered)
+    }
+}
+#endif
+
 struct PlaylistCard: View {
     let playlist: Playlist
 
@@ -278,6 +302,7 @@ struct PlaylistCard: View {
         VStack(alignment: .leading, spacing: 8) {
             CoverImage(uri: playlist.coverURI, size: 400, corner: 12)
                 .frame(width: side, height: side)
+                .shelfArtwork()
                 .overlay(alignment: .bottomLeading) {
                     if let count = playlist.trackCount {
                         Text("\(count) трк")
@@ -312,11 +337,12 @@ struct AlbumCard: View {
         VStack(alignment: .leading, spacing: 6) {
             CoverImage(uri: album.coverUri, size: 300)
                 .frame(width: side, height: side)
+                .shelfArtwork()
             Text(album.title)
                 .font(titleFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            Text((album.artists?.first?.name ?? "").lowercased())
+            Text(album.artists?.first?.name ?? "")
                 #if os(macOS)
                 .font(Brand.cardCaption)
                 #else
@@ -344,7 +370,8 @@ struct ArtistCard: View {
         VStack(spacing: 8) {
             CoverImage(uri: artist.cover?.uri, size: 200, corner: side / 2)
                 .frame(width: side, height: side)
-            Text(artist.name.lowercased())
+                .shelfArtwork()
+            Text(artist.name)
                 .font(titleFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
