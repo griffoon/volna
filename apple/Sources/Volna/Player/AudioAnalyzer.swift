@@ -296,6 +296,9 @@ private final class TapContext {
     private var filters: [vDSP.Biquad<Float>] = []
     private var filterVersion = -1
     private var scratch = [Float]()
+    #if os(macOS)
+    private var reverb: PlaybackReverb?
+    #endif
 
     init(analyzer: AudioAnalyzer, tapID: Int, trackGain: Float, streamKey: Int?) {
         self.streamKey = streamKey
@@ -310,6 +313,9 @@ private final class TapContext {
         isInterleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
         channels = Int(max(1, format.mChannelsPerFrame))
         scratch = [Float](repeating: 0, count: max(maxFrames, 4096))
+        #if os(macOS)
+        reverb = PlaybackReverb(rate: format.mSampleRate, channelCount: channels)
+        #endif
         filterVersion = -1
         kickFilter = vDSP.Biquad(coefficients: Self.lowpass(cutoff: Self.kickCutoff, sampleRate: format.mSampleRate),
                                  channelCount: 1, sectionCount: 2, ofType: Float.self)
@@ -325,7 +331,6 @@ private final class TapContext {
         let eqActive = settings.eqEnabled && settings.gains.contains { $0 != 0 }
         var gain: Float = settings.normalize ? trackGain : 1
         if eqActive { gain *= AudioProcessing.preamp(gains: settings.gains) }
-        guard eqActive || gain != 1 else { return }
 
         let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
         if eqActive, filterVersion != settings.version || filters.count != buffers.count {
@@ -337,7 +342,7 @@ private final class TapContext {
             filterVersion = settings.version
         }
 
-        for (channel, buffer) in buffers.enumerated() {
+        for (channel, buffer) in buffers.enumerated() where eqActive || gain != 1 {
             guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
             let samples = UnsafeMutableBufferPointer(start: data, count: frames)
             if eqActive, filters.indices.contains(channel) {
@@ -356,6 +361,10 @@ private final class TapContext {
             var lo: Float = -1, hi: Float = 1
             vDSP_vclip(data, 1, &lo, &hi, data, 1, vDSP_Length(frames))
         }
+        #if os(macOS)
+        reverb?.process(buffers, frames: frames, amount: AudioProcessing.shared.reverbAmount,
+                        startTime: startTime, rate: Double(sampleRate))
+        #endif
     }
 
     /// «Голос»: while the slider is below 100 %, plays our own separated `mix − gain·vocal` in

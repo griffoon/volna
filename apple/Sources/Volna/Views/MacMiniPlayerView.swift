@@ -57,6 +57,7 @@ private struct TrackpadSwipeOverlay: NSViewRepresentable {
         var onEnd: ((CGFloat) -> Void)?
         private var accumulated: CGFloat = 0
         private var tracking = false
+        private var startedHere = false
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             // Pass mouse clicks through to SwiftUI buttons & window background dragging
@@ -73,9 +74,23 @@ private struct TrackpadSwipeOverlay: NSViewRepresentable {
         private func installMonitor() {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
-                // Ignore momentum coasting after finger lift
-                if event.momentumPhase != [] { return event }
+                guard let self, let window = self.window, event.window === window,
+                      window.isKeyWindow, window.attachedSheet == nil, event.momentumPhase.isEmpty else { return event }
+                if event.phase == .began {
+                    self.tracking = false
+                    self.accumulated = 0
+                    self.startedHere = self.bounds.contains(self.convert(event.locationInWindow, from: nil))
+                }
+                guard self.startedHere else { return event }
+                if event.phase == .ended || event.phase == .cancelled {
+                    self.startedHere = false
+                    guard self.tracking else { return event }
+                    let total = event.phase == .cancelled ? 0 : self.accumulated
+                    self.tracking = false
+                    self.accumulated = 0
+                    DispatchQueue.main.async { self.onEnd?(total) }
+                    return nil
+                }
                 if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) || self.tracking {
                     if event.phase == .began || (!self.tracking && event.phase == .changed) {
                         self.tracking = true
@@ -85,12 +100,6 @@ private struct TrackpadSwipeOverlay: NSViewRepresentable {
                         self.accumulated += event.scrollingDeltaX * 1.4
                         let total = self.accumulated
                         DispatchQueue.main.async { self.onDelta?(total) }
-                    }
-                    if event.phase == .ended || event.phase == .cancelled {
-                        let total = self.accumulated
-                        self.tracking = false
-                        self.accumulated = 0
-                        DispatchQueue.main.async { self.onEnd?(total) }
                     }
                     return nil
                 }
@@ -135,7 +144,8 @@ struct MacTrackpadSwipeRegion: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
+                guard let self, let window = self.window, event.window === window,
+                      window.isKeyWindow, window.attachedSheet == nil else { return event }
                 let local = self.convert(event.locationInWindow, from: nil)
                 guard self.bounds.contains(local) else { return event }
                 if event.momentumPhase != [] { return event }
@@ -183,6 +193,8 @@ extension View {
 /// Interactive finger-tracking two-finger swipe region (horizontal for track switching, optional vertical for dismiss).
 struct MacInteractiveSwipeRegion: NSViewRepresentable {
     var yieldToHorizontalScroll: Bool = false
+    var enabled = true
+    var positiveXOnly = false
     var onDeltaX: ((CGFloat) -> Void)?
     var onEndX: ((CGFloat) -> Void)?
     var onDeltaY: ((CGFloat) -> Void)?
@@ -190,24 +202,24 @@ struct MacInteractiveSwipeRegion: NSViewRepresentable {
 
     func makeNSView(context: Context) -> InteractiveView {
         let view = InteractiveView()
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: InteractiveView, context: Context) {
         view.yieldToHorizontalScroll = yieldToHorizontalScroll
+        view.enabled = enabled
+        view.positiveXOnly = positiveXOnly
         view.onDeltaX = onDeltaX
         view.onEndX = onEndX
         view.onDeltaY = onDeltaY
         view.onEndY = onEndY
-        return view
-    }
-
-    func updateNSView(_ nsView: InteractiveView, context: Context) {
-        nsView.yieldToHorizontalScroll = yieldToHorizontalScroll
-        nsView.onDeltaX = onDeltaX
-        nsView.onEndX = onEndX
-        nsView.onDeltaY = onDeltaY
-        nsView.onEndY = onEndY
     }
 
     final class InteractiveView: NSView {
         var yieldToHorizontalScroll = false
+        var enabled = true
+        var positiveXOnly = false
         var onDeltaX: ((CGFloat) -> Void)?
         var onEndX: ((CGFloat) -> Void)?
         var onDeltaY: ((CGFloat) -> Void)?
@@ -215,6 +227,7 @@ struct MacInteractiveSwipeRegion: NSViewRepresentable {
         private var monitor: Any?
         private var axis: Int = 0 // 0 none, 1 horizontal, 2 vertical, -1 yielded
         private var acc: CGFloat = 0
+        private var startedHere = false
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -235,20 +248,27 @@ struct MacInteractiveSwipeRegion: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
-                let local = self.convert(event.locationInWindow, from: nil)
-                guard self.bounds.contains(local) else { return event }
-                if event.momentumPhase != [] { return event }
+                guard let self, let window = self.window, event.window === window,
+                      event.momentumPhase.isEmpty else { return event }
+                guard self.enabled, window.isKeyWindow, window.attachedSheet == nil else {
+                    self.startedHere = false
+                    self.axis = 0
+                    self.acc = 0
+                    return event
+                }
 
                 if event.phase == .began {
                     self.axis = 0
                     self.acc = 0
+                    self.startedHere = self.bounds.contains(self.convert(event.locationInWindow, from: nil))
                 }
+                guard self.startedHere else { return event }
 
                 if event.phase == .changed || event.phase == .began {
                     if self.axis == 0 {
                         if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.2, self.onDeltaX != nil {
-                            if self.yieldToHorizontalScroll && self.isOverHorizontalScrollView(in: window, at: event.locationInWindow) {
+                            if (self.positiveXOnly && event.scrollingDeltaX <= 0) ||
+                                (self.yieldToHorizontalScroll && self.isOverHorizontalScrollView(in: window, at: event.locationInWindow)) {
                                 self.axis = -1
                             } else {
                                 self.axis = 1
@@ -275,7 +295,8 @@ struct MacInteractiveSwipeRegion: NSViewRepresentable {
 
                 if event.phase == .ended || event.phase == .cancelled {
                     let finalAxis = self.axis
-                    let total = self.acc
+                    let total = event.phase == .cancelled ? 0 : self.acc
+                    self.startedHere = false
                     self.axis = 0
                     self.acc = 0
                     if finalAxis == 1 {

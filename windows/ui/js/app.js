@@ -143,6 +143,10 @@
       if (id === "sound") body.replaceChildren(V.terminalLabel("качество"),
         ...QUALITIES.map(q => choice(q.title, null, V.store.get("quality", "high") === q.id,
           rerender(id, () => V.store.set("quality", q.id)))),
+        choice("Версии без цензуры (FckCensor)", null, V.store.get("fckCensorEnabled", false), rerender(id, () => {
+          V.store.set("fckCensorEnabled", !V.store.get("fckCensorEnabled", false));
+          P.applyReplacementPreference();
+        })),
         choice("Закрывать в трей", "Музыка продолжит играть при закрытии окна", V.closeToTray(), rerender(id, () => V.setCloseToTray(!V.closeToTray()))),
         choice("Без вспышек", "Спокойная анимация без вспышек на басу", V.calm(), rerender(id, () => V.setCalm(!V.calm()))),
         crossfadeControl(), choice("Пульсация обложки в такт", null, V.store.get("coverBounce", true),

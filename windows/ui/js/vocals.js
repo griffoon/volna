@@ -88,11 +88,12 @@
       }
     });
     input.addEventListener("dblclick", () => { setLevel(1); render(); });
-    input.addEventListener("wheel", (event) => {
+    input.addEventListener("wheel", async (event) => {
       event.preventDefault();
       event.stopPropagation();
       setLevel(Math.round((level + (event.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100);
       render();
+      if (level < 0.999 && !state.installed) await ensureInstalled();
     }, { passive: false });
     V.onWhileAlive(el, "vocals", render);
     V.onWhileAlive(el, "vocal-level", render);

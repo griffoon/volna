@@ -141,7 +141,10 @@ fn dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn installed(app: &AppHandle) -> bool {
-    dir(app).is_ok_and(|d| d.join("onnxruntime.dll").is_file() && d.join("Kim_Vocal_2.onnx").is_file())
+    dir(app).is_ok_and(|d| {
+        fs::metadata(d.join("onnxruntime.dll")).is_ok_and(|file| file.len() >= MIN_RUNTIME_BYTES as u64)
+            && fs::metadata(d.join("Kim_Vocal_2.onnx")).is_ok_and(|file| file.len() >= MIN_MODEL_BYTES as u64)
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -178,6 +181,7 @@ pub async fn vocals_install(app: AppHandle) -> Result<(), String> {
     if installed(&app) || vocals.installing.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
+    publish(&app, "installing", 0.0, "скачиваю модель", 0.0);
     let result = install(&app).await;
     app.state::<Vocals>().installing.store(false, Ordering::SeqCst);
     match &result {
@@ -238,7 +242,10 @@ fn extract(zip: &[u8], entry: &str) -> Result<Vec<u8>, String> {
 fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let part = path.with_extension("part");
     fs::write(&part, data).map_err(|e| e.to_string())?;
-    fs::rename(&part, path).map_err(|e| e.to_string())
+    fs::rename(&part, path).map_err(|error| {
+        let _ = fs::remove_file(&part);
+        error.to_string()
+    })
 }
 
 /// How much of the vocal to take out: 0 = original, 1 = karaoke.
@@ -269,8 +276,8 @@ pub fn track_changed(app: &AppHandle, source: Source) {
         *current = Some(source);
         vocals.generation.fetch_add(1, Ordering::SeqCst);
         app.state::<Player>().set_stem(None);
+        publish(app, "idle", 0.0, "", 0.0);
     }
-    publish(app, "idle", 0.0, "", 0.0);
     start_if_needed(app);
 }
 
@@ -280,25 +287,33 @@ fn start_if_needed(app: &AppHandle) {
     if cut <= 0.001 || !installed(app) || vocals.running.load(Ordering::SeqCst) {
         return;
     }
-    let Some(source) = lock(&vocals.current).clone() else { return };
-    let phase = lock(&vocals.state).as_ref().map(|s| s.phase.clone()).unwrap_or_default();
-    if phase == "ready" || phase == "working" || phase == "failed" {
-        return;
-    }
-    vocals.running.store(true, Ordering::SeqCst);
-    let generation = vocals.generation.load(Ordering::SeqCst);
+    let (source, generation) = {
+        let current = lock(&vocals.current);
+        let Some(source) = current.as_ref() else { return };
+        let phase = lock(&vocals.state).as_ref().map(|s| s.phase.clone()).unwrap_or_default();
+        if matches!(phase.as_str(), "ready" | "working" | "failed")
+            || vocals.running.swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
+        (source.clone(), vocals.generation.load(Ordering::SeqCst))
+    };
     let app = app.clone();
     thread::spawn(move || {
         let result = separate(&app, source, generation);
         let vocals = app.state::<Vocals>();
-        vocals.running.store(false, Ordering::SeqCst);
-        let current = vocals.generation.load(Ordering::SeqCst) == generation;
-        match result {
-            Ok(()) if current => {}
-            Err(e) if current => publish(&app, "failed", 0.0, &e, 0.0),
-            // The track changed meanwhile: start over on the new one.
-            _ => start_if_needed(&app),
-        }
+        let changed_track = {
+            let _source = lock(&vocals.current);
+            let changed = vocals.generation.load(Ordering::SeqCst) != generation;
+            if !changed {
+                if let Err(error) = result {
+                    publish(&app, "failed", 0.0, &error, 0.0);
+                }
+            }
+            vocals.running.store(false, Ordering::SeqCst);
+            changed
+        };
+        if changed_track { start_if_needed(&app); }
     });
 }
 
@@ -353,7 +368,11 @@ impl Model {
 fn separate(app: &AppHandle, source: Source, generation: u64) -> Result<(), String> {
     let vocals = app.state::<Vocals>();
     let alive = || vocals.generation.load(Ordering::SeqCst) == generation;
-    publish(app, "working", 0.0, "готовлю трек", 0.0);
+    let report = |phase, progress, message, speed| {
+        let _source = lock(&vocals.current);
+        if alive() { publish(app, phase, progress, message, speed); }
+    };
+    report("working", 0.0, "готовлю трек", 0.0);
     let model = model(app)?;
     let mix = decode(source)?;
     if !alive() {
@@ -390,10 +409,10 @@ fn separate(app: &AppHandle, source: Source, generation: u64) -> Result<(), Stri
         let seconds = done as f64 / f64::from(RATE);
         let speed = seconds / started.elapsed().as_secs_f64().max(0.001);
         if is_last {
-            publish(app, "ready", 1.0, "", speed);
+            report("ready", 1.0, "", speed);
             break;
         }
-        publish(app, "working", (done as f64 / total as f64).min(0.99), "", speed);
+        report("working", (done as f64 / total as f64).min(0.99), "", speed);
         chunk_start += hi - EDGE;
     }
     Ok(())

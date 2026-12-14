@@ -16,6 +16,30 @@
       button("insp-close", "Закрыть панель", "xmark", () => select(null))), body);
     let active = null;
     let lyrics = null;
+    let voiceFooter = null;
+
+    function lyricsVoiceFooter() {
+      const slider = h("div.insp-voice-slider", { hidden: true }, V.vocalControl());
+      const label = h("span");
+      const toggle = button("insp-voice-toggle", "Отделение голоса", "mic", () => {
+        slider.hidden = !slider.hidden;
+        toggle.setAttribute("aria-expanded", String(!slider.hidden));
+        if (!slider.hidden && V.vocalLevel() >= 0.999) V.setVocalLevel(0);
+      });
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.append(label);
+      const footer = h("div.insp-voice-footer", toggle, slider);
+      const render = () => {
+        footer.hidden = !P.current;
+        const on = V.vocalLevel() < 0.999;
+        label.textContent = on ? "Отделение голоса" : "Отделить голос";
+        toggle.classList.toggle("on", on);
+      };
+      footer.render = render;
+      V.onWhileAlive(footer, "vocal-level", render);
+      render();
+      return footer;
+    }
     function queue() {
       if (!P.current) { body.replaceChildren(h("p", "Очередь пуста")); return; }
       body.replaceChildren(V.terminalLabel("сейчас"), V.trackRow(P.current, null, () => P.togglePlay()),
@@ -26,10 +50,13 @@
       active = id;
       el.hidden = !id;
       lyrics = null;
+      voiceFooter = null;
+      body.classList.toggle("insp-body-lyrics", id === "lyrics");
       for (const tab of tabs.children) tab.classList.toggle("on", tab.dataset.panel === id);
       if (id === "lyrics") {
         lyrics = V.createLyricsView();
-        body.replaceChildren(lyrics);
+        voiceFooter = lyricsVoiceFooter();
+        body.replaceChildren(h("div.insp-lyrics-content", lyrics), voiceFooter);
         lyrics.load(P.current);
       } else if (id === "queue") queue();
       else if (id === "sound") {
@@ -39,7 +66,7 @@
     }
     for (const [id, title] of panels) tabs.append(h("button.insp-tab", { "data-panel": id, onclick: () => select(id) }, title));
     V.on("player", () => { if (active === "queue") queue(); });
-    V.on("track", t => lyrics?.load(t));
+    V.on("track", t => { lyrics?.load(t); voiceFooter?.render(); });
     V.on("status", () => lyrics?._tick());
     V.toggleInspector = id => select(active === id ? null : id);
     return el;
@@ -54,6 +81,8 @@
       const a = P.current?.artistList?.[0];
       if (a) V.route.destination("artist", a);
     } });
+    const replacementBadge = h("span.dock-replacement", { hidden: true, title: "FckCensor · версия без цензуры",
+      role: "img", "aria-label": "FckCensor, версия без цензуры" }, V.icon("lockOpen"));
     const action = (label, icon, fn) => button("dock-icon-btn", label, icon, fn);
     const like = action("Нравится", "heart", () => P.toggleLike(P.current));
     const quick = h("div.dock-quick-actions", like,
@@ -102,6 +131,7 @@
         title.textContent = t ? V.fullTitle(t) : "Моя волна";
         artist.textContent = t?.artists || "";
       }
+      replacementBadge.hidden = !t || P.isLoading || !P.stream?.isReplacement;
       quick.hidden = !t;
       play.replaceChildren(P.isLoading ? h("span.spinner.dark") : V.glyph(P.isPlaying ? "pause" : "play", 16));
       const liked = P.isLiked(t);
@@ -118,7 +148,7 @@
     V.on("status", progress);
     render();
     return h("footer.desktop-dock", h("div.dock-seek", seek, tip),
-      h("div.dock-left", cover, h("div.dock-meta", title, artist), quick),
+      h("div.dock-left", cover, h("div.dock-meta", title, h("div.dock-artist-row", artist, replacementBadge)), quick),
       h("div.dock-middle", h("div.dock-center", shuffle, transport("Предыдущий", "previous", P.previous), play,
         transport("Следующий", "next", P.next), repeat)),
       h("div.dock-right", V.volumeControl(".dock-vol"), ...switches,

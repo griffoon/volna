@@ -12,6 +12,8 @@ public struct VolnaApp: App {
     @State private var pendingMusicLink: MacMusicLink?
     @State private var linkTask: Task<Void, Never>?
     @State private var musicLinksReady = false
+    @State private var showsWhatsNew = false
+    @AppStorage("lastSeenMacVersion") private var lastSeenMacVersion = ""
     #endif
 
     public init() {
@@ -52,6 +54,24 @@ public struct VolnaApp: App {
             }
             .onOpenURL(perform: handle)
             #if os(macOS)
+            .onAppear {
+                let version = MacWhatsNewView.version
+                guard !version.isEmpty else { return }
+                if lastSeenMacVersion.isEmpty && !session.isLoggedIn {
+                    lastSeenMacVersion = version
+                } else if lastSeenMacVersion.isEmpty ||
+                            version.compare(lastSeenMacVersion, options: .numeric) == .orderedDescending {
+                    if MacWhatsNewView.notes(for: version).isEmpty {
+                        lastSeenMacVersion = version
+                    } else {
+                        showsWhatsNew = true
+                    }
+                }
+            }
+            .sheet(isPresented: $showsWhatsNew) {
+                MacWhatsNewView()
+                    .onAppear { lastSeenMacVersion = MacWhatsNewView.version }
+            }
             .onChange(of: session.isLoggedIn) { _, signedIn in
                 if !signedIn {
                     musicLinksReady = false

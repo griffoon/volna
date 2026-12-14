@@ -28,6 +28,7 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
 cp "$BIN_DIR/VolnaMac" "$APP_DIR/Contents/MacOS/Volna"
+cp ../CHANGELOG.md "$APP_DIR/Contents/Resources/CHANGELOG.md"
 # Copy SwiftPM resource bundle(s) next to the binary / Resources
 find "$BIN_DIR" -maxdepth 1 -name "*.bundle" -exec cp -R {} "$APP_DIR/Contents/Resources/" \;
 cp "Resources/AppIcon.png" "$APP_DIR/Contents/Resources/AppIcon.png" 2>/dev/null || true
@@ -60,9 +61,9 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.14.0</string>
+    <string>0.14.1</string>
     <key>CFBundleVersion</key>
-    <string>14</string>
+    <string>15</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>NSHighResolutionCapable</key>

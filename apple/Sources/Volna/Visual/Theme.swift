@@ -72,16 +72,21 @@ final class Theme {
     /// independent of the accent toggle, so the cloud matches the art like in Yandex.
     private(set) var smokePalette: [SIMD3<Float>] = Theme.defaultSmoke
 
-    /// Yellow core, magenta glow, violet shadow — used for grey covers.
-    nonisolated static let defaultSmoke: [SIMD3<Float>] = [[1.0, 0.85, 0.15], [0.95, 0.2, 0.75], [0.35, 0.12, 0.8]]
+    nonisolated static let defaultSmoke = smokeFallback(accent: defaultAccent)
+
+    /// Core, glow and shadow derived from the app accent when artwork has no usable palette.
+    nonisolated private static func smokeFallback(accent: SIMD3<Float>) -> [SIMD3<Float>] {
+        [accent * 0.78 + SIMD3<Float>(repeating: 0.22), accent, accent * 0.28]
+    }
 
     func update(coverURI: String?) async {
         let pixels = await CoverPixels.load(coverURI)
+        guard !Task.isCancelled else { return }
         var target = Self.defaultAccent
         if Self.followsCover, let pixels, let picked = Self.dominantAccent(pixels) {
             target = picked
         }
-        let smoke = pixels.flatMap(Self.smokeColors) ?? Self.defaultSmoke
+        let smoke = pixels.flatMap(Self.smokeColors) ?? Self.smokeFallback(accent: target)
         withAnimation(.easeInOut(duration: 0.6)) {
             if target != accentRGB { accentRGB = target }
             smokePalette = smoke

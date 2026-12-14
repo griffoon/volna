@@ -9,6 +9,7 @@ mod desktop_window;
 mod eq;
 mod extras;
 mod feed;
+mod fck_censor;
 mod lyrics;
 mod media;
 mod models;
@@ -36,6 +37,7 @@ async fn current_session() -> Result<Option<Session>, String> {
 struct Prepared {
     track_id: String,
     quality: String,
+    fck_censor: bool,
     source: stream::StreamSource,
     input: player::Source,
 }
@@ -47,8 +49,13 @@ struct Preloaded(Mutex<Option<Prepared>>);
 struct PlaybackRequests(Mutex<(u64, u64)>);
 
 /// Stream link plus the audio itself: a decrypted temp file, or the bytes of a direct link.
-async fn prepare(track_id: &str, quality: &str) -> Result<(stream::StreamSource, player::Source), String> {
+async fn prepare(track_id: &str, quality: &str, fck_censor: bool) -> Result<(stream::StreamSource, player::Source), String> {
     let (token, _) = auth::account().await?;
+    if fck_censor {
+        if let Some(replacement) = fck_censor::replacement(track_id).await {
+            return Ok(replacement);
+        }
+    }
     let source = stream::resolve(&token, track_id, stream::Quality::parse(quality)).await?;
     let input = if source.local {
         player::Source::File(source.location.clone().into())
@@ -65,7 +72,8 @@ fn lock_preloaded(app: &AppHandle) -> std::sync::MutexGuard<'_, Option<Prepared>
 
 /// Resolves the stream (or takes the preloaded one), loads it into the player and starts it.
 #[tauri::command]
-async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seconds: Option<f64>) -> Result<stream::StreamSource, String> {
+async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seconds: Option<f64>, fck_censor: Option<bool>) -> Result<stream::StreamSource, String> {
+    let fck_censor = fck_censor.unwrap_or(false);
     let requests = app.state::<PlaybackRequests>();
     let ticket = {
         let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -75,7 +83,7 @@ async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seco
     let ready = {
         let mut slot = lock_preloaded(&app);
         match slot.take() {
-            Some(p) if p.track_id == track_id && p.quality == quality => Some(p),
+            Some(p) if p.track_id == track_id && p.quality == quality && p.fck_censor == fck_censor => Some(p),
             other => {
                 *slot = other;
                 None
@@ -84,7 +92,7 @@ async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seco
     };
     let (source, input) = match ready {
         Some(prepared) => (prepared.source, prepared.input),
-        None => prepare(&track_id, &quality).await?,
+        None => prepare(&track_id, &quality, fck_censor).await?,
     };
     let ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
     if ids.0 != ticket { return Err("Трек уже сменился".into()); }
@@ -95,20 +103,21 @@ async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seco
 
 /// Gets the next track ready while this one plays (PlayerEngine.preloadNext).
 #[tauri::command]
-async fn preload_track(app: AppHandle, track_id: String, quality: String) -> Result<(), String> {
+async fn preload_track(app: AppHandle, track_id: String, quality: String, fck_censor: Option<bool>) -> Result<(), String> {
+    let fck_censor = fck_censor.unwrap_or(false);
     let requests = app.state::<PlaybackRequests>();
     let ticket = {
         let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
         ids.1 += 1;
         ids.1
     };
-    if lock_preloaded(&app).as_ref().is_some_and(|p| p.track_id == track_id && p.quality == quality) {
+    if lock_preloaded(&app).as_ref().is_some_and(|p| p.track_id == track_id && p.quality == quality && p.fck_censor == fck_censor) {
         return Ok(());
     }
-    let (source, input) = prepare(&track_id, &quality).await?;
+    let (source, input) = prepare(&track_id, &quality, fck_censor).await?;
     let ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
     if ids.1 != ticket { return Ok(()); }
-    *lock_preloaded(&app) = Some(Prepared { track_id, quality, source, input });
+    *lock_preloaded(&app) = Some(Prepared { track_id, quality, fck_censor, source, input });
     Ok(())
 }
 

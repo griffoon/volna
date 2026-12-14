@@ -1333,3 +1333,13 @@ body.mini-mode .undo-toast { bottom: 5px; max-width: 95vw; font-size: 11px; }
 .desktop-center .ah-stats { flex-wrap: wrap; gap: 6px; }
 .desktop-center .ah-stats span { padding: 4px 9px; border-radius: 999px; background: #111d; color: white; }
 .deck-stage[role="button"]:focus-visible { outline: 2px solid var(--acid); outline-offset: -3px; border-radius: 16px; }
+
+.insp-body-lyrics { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.insp-lyrics-content { flex: 1; min-height: 0; overflow: hidden; padding: 0 12px; }
+.insp-voice-footer { flex: none; border-top: 1px solid rgba(255, 255, 255, 0.1); padding: 10px 12px; }
+.insp-voice-toggle { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-weight: 600; }
+.insp-voice-toggle.on, .dock-replacement { color: var(--acid); }
+.insp-voice-toggle svg, .dock-replacement svg { width: 13px; height: 13px; }
+.insp-voice-slider { padding-top: 8px; }
+.dock-artist-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.dock-replacement { flex: none; line-height: 0; }

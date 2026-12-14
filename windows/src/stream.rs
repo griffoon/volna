@@ -50,6 +50,7 @@ pub struct StreamSource {
     pub local: bool,
     pub codec: String,
     pub kbps: Option<u64>,
+    pub is_replacement: bool,
 }
 
 pub async fn resolve(token: &str, track_id: &str, quality: Quality) -> Result<StreamSource, String> {
@@ -98,7 +99,7 @@ async fn file_info_source(token: &str, track_id: &str, quality: &str) -> Result<
     let kbps = info.get("bitrate").and_then(Value::as_u64);
 
     let Some(key) = info.get("key").and_then(Value::as_str).filter(|k| !k.is_empty()) else {
-        return Ok(StreamSource { location: url.to_owned(), local: false, codec, kbps });
+        return Ok(StreamSource { location: url.to_owned(), local: false, codec, kbps, is_replacement: false });
     };
     let path = cache_path(track_id, &codec);
     if !path.exists() {
@@ -112,6 +113,7 @@ async fn file_info_source(token: &str, track_id: &str, quality: &str) -> Result<
         local: true,
         codec,
         kbps,
+        is_replacement: false,
     })
 }
 
@@ -135,6 +137,7 @@ async fn mp3_source(token: &str, track_id: &str) -> Result<StreamSource, String>
         local: false,
         codec: "mp3".into(),
         kbps: best.get("bitrateInKbps").and_then(Value::as_u64),
+        is_replacement: false,
     })
 }
 

@@ -26,25 +26,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: apple/Sources/Volna/Resources/VocalModel
-          key: vocal-model-kim-v2
+          key: vocal-model-kim-v3
 
       - name: Convert UVR Kim Vocal 2 to CoreML (if not cached)
         if: steps.vocal-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: |
-          VENV="$RUNNER_TEMP/vocal-venv" python3 -m venv "$RUNNER_TEMP/vocal-venv"
-          "$RUNNER_TEMP/vocal-venv/bin/pip" install -q --upgrade pip
-          "$RUNNER_TEMP/vocal-venv/bin/pip" install -q onnx onnxruntime onnx2torch coremltools==8.3.0 'numpy<2.1'
-          "$RUNNER_TEMP/vocal-venv/bin/pip" install -q --force-reinstall --no-deps torch==2.5.0 torchvision==0.20.0 --index-url https://download.pytorch.org/whl/cpu
-          mkdir -p "$RUNNER_TEMP/mdx/out"
-          curl -sSL -o "$RUNNER_TEMP/mdx/Kim_Vocal_2.onnx" "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx"
-          "$RUNNER_TEMP/vocal-venv/bin/python" apple/tools/convert_vocal_model.py "$RUNNER_TEMP/mdx/Kim_Vocal_2.onnx" "$RUNNER_TEMP/mdx/out"
-          cp -R "$RUNNER_TEMP/mdx/out/VocalModel.mlpackage" apple/Sources/Volna/Resources/VocalModel
+        run: bash apple/tools/convert_vocal_model.sh
 
       - name: Build macOS Volna.app (Release)
         working-directory: apple
         run: |
+          test -s Sources/Volna/Resources/VocalModel/Manifest.json
           bash build-mac.sh release
+          test -s build/Volna.app/Contents/Resources/VocalModel/Manifest.json
           ditto -c -k --sequesterRsrc --keepParent build/Volna.app build/Volna-macOS-arm64.zip
           hdiutil create -volname "Волна" -srcfolder build/Volna.app -ov -format UDZO build/Volna-macOS-arm64.dmg
           ditto -c -k --keepParent browser-extension build/Volna-Yandex-Browser.zip

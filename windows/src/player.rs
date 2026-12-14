@@ -471,6 +471,10 @@ impl FadingTrack {
     }
 }
 
+pub fn validate_source(source: &Source) -> Result<(), String> {
+    Session::open(source.clone(), 44_100, 2).map(|_| ())
+}
+
 impl Session {
     fn open(source: Source, out_rate: u32, out_ch: usize) -> Result<Self, String> {
         let (stream, hint) = match source {

@@ -243,6 +243,7 @@ window.V = window.V || {};
     copy: stroke('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
     check: stroke('<path d="M5 13l4 4L19 7"/>'),
     sparkles: stroke('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 3l.7 2L22 5.7l-2.3.7-.7 2-.7-2L16 5.7l2.3-.7.7-2z"/>'),
+    lockOpen: stroke('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M9 11V7a4 4 0 0 1 7.5-2"/>'),
     micSlash: stroke('<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M3 3l18 18"/>'),
     pin: stroke('<path d="M12 17v5M9 3h6l-1 6 3 3H7l3-3-1-6z"/>'),
     speakerMute: stroke('<path d="M4 9.5h3.5L12.5 5v14l-5-4.5H4z"/><path d="M16 9l5 6M21 9l-5 6"/>'),

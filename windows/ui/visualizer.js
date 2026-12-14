@@ -204,7 +204,13 @@ void main() {
   const CELL = 6;
   const MAX_DPR = 1.5;
   const ACID = [0.776, 1.0, 0.239];
-  const DEFAULT_SMOKE = { core: [1.0, 0.85, 0.15], glow: [0.95, 0.2, 0.75], shade: [0.35, 0.12, 0.8] };
+  function fallbackPalette(accent) {
+    return {
+      core: accent.map((channel) => channel * 0.78 + 0.22),
+      glow: accent,
+      shade: accent.map((channel) => channel * 0.28),
+    };
+  }
 
   function compile(gl, type, source) {
     const shader = gl.createShader(type);
@@ -254,7 +260,7 @@ void main() {
     }
     const ranked = weight.map((_, i) => i).sort((a, b) => weight[b] - weight[a]);
     const first = ranked[0];
-    if (!(weight[first] > 32 * 32 * 0.004)) return DEFAULT_SMOKE;
+    if (!(weight[first] > 32 * 32 * 0.004)) return null;
     const primary = hues[first] / weight[first];
     const dist = (a, b) => Math.min(Math.abs(a - b), buckets - Math.abs(a - b));
     const second = ranked.find((b) => b !== first && weight[b] > weight[first] * 0.12 && dist(b, first) >= 2);
@@ -308,7 +314,7 @@ void main() {
       playing: false,
       bass: 0, mid: 0, high: 0, midHit: 0, highHit: 0, kick: 0, flash: 0,
       lastBeat: 0, lastLevels: 0, lastKick: -Infinity, time: 0, last: performance.now(),
-      hasCover: 0, smoke: DEFAULT_SMOKE, accent: ACID, effect: 0, ascii: 1, calm: false,
+      hasCover: 0, smoke: null, fallback: fallbackPalette(ACID), accent: ACID, effect: 0, ascii: 1, calm: false,
     };
 
     function step(now) {
@@ -358,9 +364,10 @@ void main() {
       gl.uniform1f(u.uHasCover, s.hasCover);
       gl.uniform1f(u.uEffect, s.effect);
       gl.uniform3fv(u.uAccent, s.accent);
-      gl.uniform3fv(u.uCore, s.smoke.core);
-      gl.uniform3fv(u.uGlow, s.smoke.glow);
-      gl.uniform3fv(u.uShade, s.smoke.shade);
+      const smoke = s.smoke ?? s.fallback;
+      gl.uniform3fv(u.uCore, smoke.core);
+      gl.uniform3fv(u.uGlow, smoke.glow);
+      gl.uniform3fv(u.uShade, smoke.shade);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
@@ -403,11 +410,14 @@ void main() {
         s.calm = Boolean(calm);
         if (s.calm) s.flash = 0;
       },
-      setAccent(rgb) { s.accent = rgb || ACID; },
+      setAccent(rgb) {
+        s.accent = rgb || ACID;
+        s.fallback = fallbackPalette(s.accent);
+      },
       setCover(image) {
         if (!image) {
           s.hasCover = 0;
-          s.smoke = DEFAULT_SMOKE;
+          s.smoke = null;
           return;
         }
         gl.activeTexture(gl.TEXTURE0);
@@ -417,7 +427,7 @@ void main() {
         try {
           s.smoke = smokePalette(image);
         } catch (_) {
-          s.smoke = DEFAULT_SMOKE;
+          s.smoke = null;
         }
       },
     };

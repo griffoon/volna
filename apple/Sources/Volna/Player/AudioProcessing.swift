@@ -21,6 +21,16 @@ final class AudioProcessing: @unchecked Sendable {
     private static let gainsKey = "eqGains", enabledKey = "eqEnabled", normalizeKey = "normalizeLoudness"
     private let state: OSAllocatedUnfairLock<State>
 
+    #if os(macOS)
+    private let reverb = OSAllocatedUnfairLock(initialState: min(1, max(0, UserDefaults.standard.float(forKey: "playbackReverb"))))
+    var reverbAmount: Float { reverb.withLock { $0 } }
+
+    func setReverbAmount(_ amount: Float) {
+        reverb.withLock { $0 = amount }
+        UserDefaults.standard.set(amount, forKey: "playbackReverb")
+    }
+    #endif
+
     private init() {
         var initial = State()
         let defaults = UserDefaults.standard

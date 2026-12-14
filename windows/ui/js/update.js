@@ -44,14 +44,17 @@
     return items.length ? h("ul.whats-new", ...items) : h("div.whats-new-empty", "> без подробностей");
   }
 
+  function showWhatsNew(info) {
+    V.sheet.open(h("div.sheet-page",
+      h("button.sheet-close", { title: "Закрыть", "aria-label": "Закрыть", onclick: () => V.sheet.close() }, V.icon("xmark")),
+      h("div.large-title", "Что нового"),
+      V.terminalLabel(`версия ${info.version}`),
+      notesList(info.notes)));
+  }
+
   V.openWhatsNew = async () => {
     try {
-      const info = await V.invoke("whats_new");
-      V.sheet.open(h("div.sheet-page",
-        h("button.sheet-close", { title: "Закрыть", "aria-label": "Закрыть", onclick: () => V.sheet.close() }, V.icon("xmark")),
-        h("div.large-title", "Что нового"),
-        V.terminalLabel(`версия ${info.version}`),
-        notesList(info.notes)));
+      showWhatsNew(await V.invoke("whats_new"));
     } catch (error) {
       V.logError(error);
     }
@@ -60,9 +63,11 @@
   V.invoke("whats_new").then((info) => {
     const seen = V.store.get("seenVersion", null);
     V.appVersion = info.version;
-    V.store.set("seenVersion", info.version);
-    // Only after an update: a fresh install has nothing to compare with.
-    if (seen && seen !== info.version) setTimeout(V.openWhatsNew, 1200);
+    if (!seen) V.store.set("seenVersion", info.version);
+    else if (info.version.localeCompare(seen, undefined, { numeric: true }) > 0) {
+      if (info.notes) showWhatsNew(info);
+      V.store.set("seenVersion", info.version);
+    }
   }).catch(V.logError);
 
   // ---------- the update line ----------

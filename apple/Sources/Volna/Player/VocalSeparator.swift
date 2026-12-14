@@ -190,7 +190,7 @@ enum SeparationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noModel: "модель не загрузилась"
+        case .noModel: "в сборке нет модели отделения голоса"
         case .noAudio: "в файле нет звука"
         case .unreadable: "не удалось прочитать трек"
         }
@@ -568,12 +568,13 @@ enum VocalModel {
                                                   appropriateFor: nil, create: true)
         let compiled = support.appending(path: "VocalModel-v\(version).mlmodelc")
         if !FileManager.default.fileExists(atPath: compiled.path) {
+            var bundled = Bundle.main.url(forResource: "VocalModel", withExtension: nil)
             #if SWIFT_MODULE_RESOURCE_BUNDLE_AVAILABLE
-            let resourceBundle = Bundle.module
-            #else
-            let resourceBundle = Bundle.main
+            if bundled == nil {
+                bundled = Bundle.module.url(forResource: "VocalModel", withExtension: nil)
+            }
             #endif
-            guard let bundled = resourceBundle.url(forResource: "VocalModel", withExtension: nil) else {
+            guard let bundled else {
                 throw SeparationError.noModel
             }
             // Core ML only compiles a folder that is named like a package.

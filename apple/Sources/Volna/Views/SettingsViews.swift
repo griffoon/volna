@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.Key.crossfade) private var crossfade = 0.0
     #if os(macOS)
     @AppStorage(FckCensor.preferenceKey) private var fckCensorEnabled = false
+    @State private var showsWhatsNew = false
     #endif
     @AppStorage(Theme.coverAccentKey) private var coverAccent = true
     @AppStorage(HapticBass.storageKey) private var hapticBass = false
@@ -42,7 +43,7 @@ struct SettingsView: View {
     private static let releasesAPI = URL(string: "https://api.github.com/repos/griffoon/volna/releases/latest")!
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.1"
     }
 
     private enum UpdateStatus {
@@ -193,7 +194,7 @@ struct SettingsView: View {
                         Divider().overlay(.white.opacity(0.08))
 
                         Toggle("Версии без цензуры (FckCensor)", isOn: $fckCensorEnabled)
-                            .onChange(of: fckCensorEnabled) { _, _ in player.refreshPreloadedStream() }
+                            .onChange(of: fckCensorEnabled) { _, _ in player.refreshReplacementPreference() }
 
                         Divider().overlay(.white.opacity(0.08))
 
@@ -214,6 +215,9 @@ struct SettingsView: View {
                     }
                 }
 
+                settingsCard(title: "Звуковые эффекты") {
+                    MacPlaybackEffects()
+                }
                 settingsCard(title: "Внешний вид") {
                     VStack(spacing: 12) {
                         Toggle("Акцент из обложки трека", isOn: $coverAccent)
@@ -361,6 +365,10 @@ struct SettingsView: View {
 
                             Spacer()
 
+                            Button("Что нового") { showsWhatsNew = true }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Brand.acid)
+
                             Button {
                                 openURL(Self.repoURL.appending(path: "releases"))
                             } label: {
@@ -376,6 +384,7 @@ struct SettingsView: View {
             .padding(.horizontal, 22)
             .padding(.bottom, 22)
         }
+        .sheet(isPresented: $showsWhatsNew) { MacWhatsNewView() }
     }
 
     private func settingsCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {

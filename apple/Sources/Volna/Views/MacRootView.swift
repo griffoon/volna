@@ -45,6 +45,7 @@ struct MacRootView: View {
     @State private var section: MacSection = .wave
     @State private var path: [MacPushRoute] = []
     @State private var backDragX: CGFloat = 0
+    @State private var backCommit: UUID?
     @State private var inspector: MacInspectorTab? = nil
     @State private var showSidebar = true
     @State private var sidebarBtnHover = false
@@ -291,84 +292,37 @@ struct MacRootView: View {
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
 
-                // Custom interactive navigation stack with iOS/macOS swipe-back parallax!
                 GeometryReader { geo in
-                    let w = max(geo.size.width, 1)
-                    let progress = min(max(backDragX / w, 0), 1)
+                    let width = max(geo.size.width, 1)
+                    let progress = min(max(backDragX / width, 0), 1)
                     ZStack(alignment: .topLeading) {
-                        // Underlying screen (either base tab or second-to-last pushed screen)
-                        Group {
-                            if path.count >= 2 {
-                                routeView(path[path.count - 2])
-                                    .id(path[path.count - 2])
-                            } else {
-                                detailContent
-                                    .id(section)
-                                    .transition(.opacity)
-                            }
-                        }
-                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(white: 0.055))
-                        .animation(.easeOut(duration: 0.2), value: section)
-                        .offset(x: path.isEmpty ? 0 : -48 * (1 - progress))
-                        .overlay {
-                            if !path.isEmpty {
-                                Color.black.opacity(0.45 * (1 - progress))
-                                    .allowsHitTesting(false)
-                            }
+                        navigationLayer(top: path.isEmpty, visible: path.count <= 1,
+                                        dim: 1 - progress, offset: -48 * (1 - progress)) {
+                            detailContent.id(section)
                         }
 
-                        if let topRoute = path.last {
-                            routeView(topRoute)
-                                .id(topRoute)
-                                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                                .background(Color(white: 0.055))
-                                .overlay(alignment: .topLeading) {
-                                    Button {
-                                        popRoute()
-                                    } label: {
-                                        Image(systemName: "chevron.left")
-                                            .font(.system(size: 13, weight: .bold))
-                                            .foregroundStyle(.white)
-                                            .frame(width: 32, height: 32)
-                                            .background(.black.opacity(0.65), in: .circle)
-                                            .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(14)
-                                    .help("Назад (⌘[)")
-                                }
-                                .shadow(color: .black.opacity(0.6), radius: 24, x: -8)
-                                .offset(x: max(0, backDragX))
-                                .transition(.move(edge: .trailing))
-                                .background(
-                                    MacInteractiveSwipeRegion(
-                                        yieldToHorizontalScroll: true,
-                                        onDeltaX: { dx in
-                                            if dx > 0 { backDragX = dx }
-                                        },
-                                        onEndX: { total in
-                                            if total > w * 0.20 {
-                                                Haptics.tick()
-                                                withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-                                                    backDragX = w
-                                                }
-                                                Task {
-                                                    try? await Task.sleep(for: .milliseconds(200))
-                                                    backDragX = 0
-                                                    if !path.isEmpty { path.removeLast() }
-                                                }
-                                            } else {
-                                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                                    backDragX = 0
-                                                }
-                                            }
-                                        }
-                                    )
-                                )
+                        ForEach(Array(path.enumerated()), id: \.offset) { index, route in
+                            let top = index == path.count - 1
+                            navigationLayer(top: top, visible: index >= path.count - 2,
+                                            dim: 1 - progress, offset: -48 * (1 - progress)) {
+                                routeView(route)
+                                    .id(route)
+                                    .overlay(alignment: .topLeading) { backButton }
+                            }
+                            .offset(x: top ? backDragX : 0)
+                            .transition(.move(edge: .trailing))
+                            .zIndex(Double(index + 1))
                         }
                     }
-                    .animation(.spring(response: 0.34, dampingFraction: 0.88), value: path)
+                    .background {
+                        MacInteractiveSwipeRegion(
+                            yieldToHorizontalScroll: true,
+                            enabled: !path.isEmpty && !showIdle && sheetDestination == nil && backCommit == nil,
+                            positiveXOnly: true,
+                            onDeltaX: { backDragX = min(width, max(0, $0)) },
+                            onEndX: { finishBackSwipe($0, width: width) }
+                        )
+                    }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(white: 0.055), in: .rect(cornerRadius: 14))
@@ -497,7 +451,17 @@ struct MacRootView: View {
             Task { await loadPlaylists() }
         }
         .onChange(of: section) { _, _ in
+            resetBackSwipe()
             path.removeAll()
+        }
+        .onChange(of: path.isEmpty) { _, isEmpty in
+            if isEmpty { resetBackSwipe() }
+        }
+        .onChange(of: showIdle) { _, isShowing in
+            if isShowing { resetBackSwipe() }
+        }
+        .onChange(of: sheetDestination?.id) { _, destination in
+            if destination != nil { resetBackSwipe() }
         }
     }
 
@@ -672,7 +636,8 @@ struct MacRootView: View {
                 openFullscreen: { withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) { showIdle = true } },
                 openArtist: { id, name in push(.artist(id: id, name: name)) },
                 openAlbum: { album in push(.album(album)) },
-                visualizerActive: !showIdle
+                visualizerActive: path.isEmpty && !showIdle,
+                trackSwipeEnabled: path.isEmpty && !showIdle && sheetDestination == nil
             )
         case .search:
             SearchView()
@@ -703,16 +668,72 @@ struct MacRootView: View {
         }
     }
 
+    private func navigationLayer<Content: View>(
+        top: Bool, visible: Bool, dim: CGFloat, offset: CGFloat, @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(white: 0.055))
+            .overlay { Color.black.opacity(top ? 0 : 0.45 * dim).allowsHitTesting(false) }
+            .offset(x: top ? 0 : offset)
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(top)
+            .accessibilityHidden(!top)
+    }
+
+    private var backButton: some View {
+        Button(action: popRoute) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(.black.opacity(0.65), in: .circle)
+                .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .padding(14)
+        .help("Назад (⌘[)")
+    }
+
+    private func finishBackSwipe(_ distance: CGFloat, width: CGFloat) {
+        guard !path.isEmpty, backCommit == nil else { return }
+        guard distance > width * 0.20 else {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { backDragX = 0 }
+            return
+        }
+        Haptics.tick()
+        let commit = UUID()
+        backCommit = commit
+        withAnimation(.easeOut(duration: 0.22), completionCriteria: .logicallyComplete) {
+            backDragX = width
+        } completion: {
+            guard backCommit == commit, !path.isEmpty else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                path.removeLast()
+                resetBackSwipe()
+            }
+        }
+    }
+
+    private func resetBackSwipe() {
+        backCommit = nil
+        backDragX = 0
+    }
+
     private func push(_ route: MacPushRoute) {
+        resetBackSwipe()
         withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
             path.append(route)
         }
     }
 
     private func popRoute() {
-        guard !path.isEmpty else { return }
-        _ = withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+        guard !path.isEmpty, backCommit == nil else { return }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
             path.removeLast()
+            resetBackSwipe()
         }
     }
 
@@ -829,17 +850,28 @@ struct MacPlayerDock: View {
                             }
                             .buttonStyle(.plain)
 
-                            Button {
-                                if let artist = track.artists.first {
-                                    openArtist(artist.id.value, artist.name)
+                            HStack(spacing: 5) {
+                                Button {
+                                    if let artist = track.artists.first {
+                                        openArtist(artist.id.value, artist.name)
+                                    }
+                                } label: {
+                                    Text(track.artistLine.lowercased())
+                                        .font(Brand.mono(11))
+                                        .foregroundStyle(.white.opacity(0.55))
+                                        .lineLimit(1)
                                 }
-                            } label: {
-                                Text(track.artistLine.lowercased())
-                                    .font(Brand.mono(11))
-                                    .foregroundStyle(.white.opacity(0.55))
-                                    .lineLimit(1)
+                                .buttonStyle(.plain)
+
+                                if player.stream?.isReplacement == true, !player.isLoading {
+                                    Image(systemName: "lock.open.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(Brand.acid)
+                                        .fixedSize()
+                                        .help("FckCensor · версия без цензуры")
+                                        .accessibilityLabel("FckCensor, версия без цензуры")
+                                }
                             }
-                            .buttonStyle(.plain)
                         } else {
                             Text("Волна")
                                 .font(.system(size: 14, weight: .semibold))
@@ -1097,6 +1129,9 @@ struct MacInspectorPanel: View {
     @Binding var tab: MacInspectorTab
     let lyrics: LyricsLoader
     let close: () -> Void
+    @Environment(PlayerEngine.self) private var player
+    @State private var separator = VocalSeparator.shared
+    @State private var showsVoiceControls = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1126,8 +1161,15 @@ struct MacInspectorPanel: View {
                 case .queue:
                     QueueView()
                 case .lyrics:
-                    LyricsView(lyrics: lyrics.lyrics, writers: lyrics.writers, source: lyrics.source)
-                        .padding(.horizontal, 12)
+                    VStack(spacing: 0) {
+                        LyricsView(lyrics: lyrics.lyrics, writers: lyrics.writers, source: lyrics.source)
+                            .frame(maxHeight: .infinity)
+                            .padding(.horizontal, 12)
+                        if player.current != nil {
+                            Divider().overlay(.white.opacity(0.08))
+                            voiceControls
+                        }
+                    }
                 case .sound:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
@@ -1135,6 +1177,8 @@ struct MacInspectorPanel: View {
                                 .font(Brand.mono(11, weight: .bold))
                                 .foregroundStyle(Brand.acid)
                             VocalSlider()
+                            Divider().overlay(.white.opacity(0.1))
+                            MacPlaybackEffects()
                             Divider().overlay(.white.opacity(0.1))
                             EqualizerView()
                         }
@@ -1145,6 +1189,37 @@ struct MacInspectorPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color(white: 0.05))
+    }
+
+    private var voiceControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    showsVoiceControls.toggle()
+                    if showsVoiceControls, !separator.isActive { separator.level = 0 }
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    Label(
+                        separator.isActive ? "Отделение голоса" : "Отделить голос",
+                        systemImage: separator.isActive ? "music.mic.circle.fill" : "music.mic"
+                    )
+                    Spacer()
+                    Image(systemName: showsVoiceControls ? "chevron.down" : "chevron.up")
+                        .accessibilityHidden(true)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(separator.isActive ? Brand.acid : .white.opacity(0.85))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(showsVoiceControls ? "Свернуть настройки голоса" : "Открыть настройки голоса")
+
+            if showsVoiceControls {
+                VocalSlider()
+            }
+        }
+        .padding(12)
     }
 }
 

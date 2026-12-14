@@ -12,6 +12,7 @@ struct MacWaveView: View {
     let openArtist: (String, String) -> Void
     let openAlbum: (Album) -> Void
     var visualizerActive: Bool = true
+    var trackSwipeEnabled: Bool = true
 
     @AppStorage("tunnelASCII") private var ascii = true
     @AppStorage(VisualizerEffect.storageKey) private var effectRaw = VisualizerEffect.smoke.rawValue
@@ -314,6 +315,8 @@ struct MacWaveView: View {
         )
         .background(
             MacInteractiveSwipeRegion(
+                yieldToHorizontalScroll: true,
+                enabled: trackSwipeEnabled,
                 onDeltaX: { dx in dragX = max(-90, min(90, dx)) },
                 onEndX: { total in
                     if total < -55 {

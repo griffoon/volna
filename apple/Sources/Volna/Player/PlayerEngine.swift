@@ -87,6 +87,9 @@ final class PlayerEngine {
     private var retriedTrackID: FlexibleID?
     private var consecutiveFailures = 0
     private var restoredPending = false
+    #if os(macOS)
+    private var replacementPreferenceChanged = false
+    #endif
     private var lastRemembered = Date.distantPast
     private static let rememberEvery: TimeInterval = 10
 
@@ -103,6 +106,29 @@ final class PlayerEngine {
     /// The player whose sound is heard, read by the analyzer clock from any thread.
     nonisolated private static let audible = OSAllocatedUnfairLock<AVPlayer?>(uncheckedState: nil)
 
+    #if os(macOS)
+    private(set) var playbackSpeed = max(0.5, min(2, UserDefaults.standard.object(forKey: "playbackSpeed") as? Double ?? 1))
+    private(set) var playbackReverb = Double(AudioProcessing.shared.reverbAmount)
+
+    func setPlaybackSpeed(_ speed: Double) {
+        playbackSpeed = max(0.5, min(2, speed))
+        UserDefaults.standard.set(playbackSpeed, forKey: "playbackSpeed")
+        for player in players {
+            let running = player.rate != 0
+            player.defaultRate = Float(playbackSpeed)
+            if running { player.rate = Float(playbackSpeed) }
+        }
+        let position = activePlayer.currentTime().seconds
+        if position.isFinite { elapsed = position }
+        updateNowPlaying()
+    }
+
+    func setPlaybackReverb(_ amount: Double) {
+        playbackReverb = max(0, min(1, amount))
+        AudioProcessing.shared.setReverbAmount(Float(playbackReverb))
+    }
+    #endif
+
     init() {
         AudioAnalyzer.shared.clock = {
             guard let player = PlayerEngine.audible.withLock({ $0 }), let item = player.currentItem,
@@ -114,6 +140,9 @@ final class PlayerEngine {
         configureRemoteCommands()
         for player in players {
             player.volume = volume
+            #if os(macOS)
+            player.defaultRate = Float(playbackSpeed)
+            #endif
             player.automaticallyWaitsToMinimizeStalling = true
             observers.append(player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
@@ -358,6 +387,11 @@ final class PlayerEngine {
             restoredPending = false
             return loadCurrent(resumeAt: elapsed, freshListen: true)
         }
+        #if os(macOS)
+        if !isPlaying, replacementPreferenceChanged {
+            return loadCurrent(resumeAt: elapsed)
+        }
+        #endif
         if !isPlaying, let pausedAt, Date().timeIntervalSince(pausedAt) > Self.staleAfter {
             // Stream links expire; after a long pause fetch a fresh one and continue from here.
             return loadCurrent(resumeAt: elapsed)
@@ -411,7 +445,11 @@ final class PlayerEngine {
     /// Elapsed time extrapolated between periodic ticks, for smooth lyric animation.
     func liveElapsed(at date: Date) -> Double {
         guard isPlaying, !isLoading else { return elapsed }
+        #if os(macOS)
+        return elapsed + min(date.timeIntervalSince(elapsedStamp), 1) * playbackSpeed
+        #else
         return elapsed + min(date.timeIntervalSince(elapsedStamp), 1)
+        #endif
     }
 
     // MARK: Repeat and shuffle
@@ -549,6 +587,9 @@ final class PlayerEngine {
 
     private func loadCurrent(resumeAt resume: Double? = nil, freshListen: Bool = false) {
         guard let track = current else { return }
+        #if os(macOS)
+        replacementPreferenceChanged = false
+        #endif
         restoredPending = false
         if resume == nil { retriedTrackID = nil }
         loadTask?.cancel()
@@ -666,9 +707,16 @@ final class PlayerEngine {
     }
 
     #if os(macOS)
-    func refreshPreloadedStream() {
+    func refreshReplacementPreference() {
         invalidatePreload()
-        if !isCrossfading { preloadNext() }
+        guard current != nil, !restoredPending else { return }
+        retriedTrackID = nil
+        if isPlaying, !isCrossfading, !isLoading {
+            loadCurrent(resumeAt: elapsed)
+        } else {
+            replacementPreferenceChanged = true
+            if !isCrossfading { preloadNext() }
+        }
     }
     #endif
 
@@ -689,6 +737,9 @@ final class PlayerEngine {
 
     private static func makeItem(_ url: URL, loudness: Loudness?) -> AVPlayerItem {
         let item = AVPlayerItem(url: url)
+        #if os(macOS)
+        item.audioTimePitchAlgorithm = .varispeed
+        #endif
         AudioAnalyzer.shared.attach(to: item, loudness: loudness)
         return item
     }
@@ -749,8 +800,9 @@ final class PlayerEngine {
             duration = itemDuration
         }
         let fade = Preferences.crossfade
-        if fade > 0, isPlaying, !isCrossfading, sleepTimer != .endOfTrack, duration > fade * 2,
-           duration - elapsed <= fade {
+        let fadeInTrackTime = fade * Double(activePlayer.defaultRate)
+        if fade > 0, isPlaying, !isCrossfading, sleepTimer != .endOfTrack, duration > fadeInTrackTime * 2,
+           duration - elapsed <= fadeInTrackTime {
             beginCrossfade(over: fade)
         }
     }
@@ -856,7 +908,7 @@ final class PlayerEngine {
             MPMediaItemPropertyArtist: track.artistLine,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(activePlayer.defaultRate) : 0.0,
         ]
         if let album = track.albums?.first?.title { info[MPMediaItemPropertyAlbumTitle] = album }
         if let artwork, artwork.id == track.id.value { info[MPMediaItemPropertyArtwork] = artwork.image }

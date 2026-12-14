@@ -47,6 +47,7 @@
   /// When the last load took effect; the old track's end flag is ignored right after it.
   let loadedAt = 0;
   let restored = false;
+  let replacementPreferenceChanged = false;
   let preloadedId = null;
   let lastSaved = 0;
   function remember() {
@@ -144,16 +145,20 @@
     preloadedId = null;
     const next = P.repeatMode === "one" ? null : P.nextTrack;
     if (!next || next.available === false) return;
-    V.invoke("preload_track", { trackId: next.id, quality: V.store.get("quality", "high") })
-      .then(() => { if (next.id === P.nextTrack?.id) preloadedId = next.id; })
+    const fckCensor = V.store.get("fckCensorEnabled", false);
+    V.invoke("preload_track", { trackId: next.id, quality: V.store.get("quality", "high"), fckCensor })
+      .then(() => {
+        if (next.id === P.nextTrack?.id && fckCensor === V.store.get("fckCensorEnabled", false)) preloadedId = next.id;
+      })
       .catch((error) => log(`preload | ${describe(error)}`));
   }
 
   // ---------- loading ----------
-  async function loadCurrent(fadeSeconds = 0) {
+  async function loadCurrent(fadeSeconds = 0, reloading = false) {
     const track = P.current;
     if (!track) return;
     restored = false;
+    replacementPreferenceChanged = false;
     preloadedId = null;
     const token = ++loadToken;
     endHandled = false;
@@ -167,7 +172,8 @@
     try {
       const quality = V.store.get("quality", "high");
       P.applyNormalization();
-      const source = await V.invoke("play_track", { trackId: track.id, quality, fadeSeconds });
+      const fckCensor = V.store.get("fckCensorEnabled", false);
+      const source = await V.invoke("play_track", { trackId: track.id, quality, fadeSeconds, fckCensor });
       if (token !== loadToken) return;
       P.stream = source;
       P.isLoading = false;
@@ -175,11 +181,13 @@
       P.elapsedStamp = performance.now();
       loadedAt = performance.now();
       failures = 0;
-      if (resumeAt > 1) P.seek(resumeAt);
+      if (resumeAt > 1 || (reloading && resumeAt > 0)) P.seek(resumeAt);
       resumeAt = 0;
       changed();
-      if (P.isWave) waveEvent("trackStarted", track, 0, "trackStarted");
-      beginListen(track);
+      if (!reloading) {
+        if (P.isWave) waveEvent("trackStarted", track, 0, "trackStarted");
+        beginListen(track);
+      }
       remember();
       if (P.isWave && P.queue.length - P.index <= REFILL_THRESHOLD) refillWave(false);
       preloadNext();
@@ -187,6 +195,7 @@
         title: V.fullTitle(track), artist: track.artists,
         cover: V.coverSize(track.cover, 400) || null, durationMs: track.durationMs || 0,
       }).catch(V.logError);
+      if (replacementPreferenceChanged) P.applyReplacementPreference();
     } catch (error) {
       if (token !== loadToken) return;
       skipUnplayable(track, describe(error));
@@ -315,9 +324,24 @@
     }
   };
 
+  P.applyReplacementPreference = () => {
+    if (!P.current || restored) return;
+    replacementPreferenceChanged = true;
+    if (P.isLoading) return;
+    if (P.isPlaying) {
+      resumeAt = P.liveElapsed();
+      return loadCurrent(0, true);
+    }
+    preloadNext();
+  };
+
   P.togglePlay = () => {
     if (!P.current) return;
     if (restored) { resumeAt = P.elapsed; return loadCurrent(); }
+    if (!P.isPlaying && replacementPreferenceChanged) {
+      resumeAt = P.elapsed;
+      return loadCurrent(0, true);
+    }
     P.elapsed = P.liveElapsed();
     P.elapsedStamp = performance.now();
     P.isPlaying = !P.isPlaying;

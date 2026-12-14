@@ -26,9 +26,9 @@ struct StreamResolver: Sendable {
     func stream(for trackID: String, quality: Preferences.Quality, allowReplacement: Bool = true) async throws -> StreamSource {
         #if os(macOS)
         if allowReplacement, UserDefaults.standard.bool(forKey: FckCensor.preferenceKey),
-           let url = await FckCensor.shared.replacement(for: trackID) {
+           let replacement = try? await FckCensor.shared.stream(for: trackID) {
             try Task.checkCancellation()
-            return StreamSource(url: url, codec: "", kbps: nil, isReplacement: true)
+            return replacement
         }
         #endif
         try Task.checkCancellation()
@@ -95,6 +95,10 @@ struct StreamResolver: Sendable {
     static func clearCache() {
         let dir = FileManager.default.temporaryDirectory.appending(path: "stream", directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: dir)
+        #if os(macOS)
+        let replacements = FileManager.default.temporaryDirectory.appending(path: "fckcensor", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: replacements)
+        #endif
     }
 }
 
