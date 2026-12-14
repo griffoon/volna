@@ -20,12 +20,12 @@
 
     const badge = h("span.mac-wave-badge", "> моя волна");
     const tuneBtn = h("button.mac-wave-tune", {
-      title: "Настроить волну",
+      title: "Настроить волну", "aria-label": "Настроить волну",
       onclick: () => V.openWaveSettings(),
-    }, V.icon("sliders"), h("span", "Настроить волну"));
+    }, V.icon("sliders"), h("span.action-label", "Настроить волну"));
 
     const coverHost = h("div.hero-cover-wrap", { title: "Открыть полноэкранный плеер" },
-      V.coverDeck({ size: 156, onTap: () => V.openPlayer() }),
+      V.coverDeck({ onTap: () => V.openPlayer() }),
       h("div.cover-expand-hover", V.icon("expand")));
 
     const artistBtn = h("button.mac-wave-artist", {
@@ -44,8 +44,9 @@
       onclick: () => (P.current ? P.togglePlay() : P.startWave()),
     });
     const waveBtn = h("button.mac-pill-dark", {
+      title: "Моя волна", "aria-label": "Моя волна",
       onclick: () => P.startWave(),
-    }, V.icon("waveform"), h("span", "Моя волна"));
+    }, V.icon("waveform"), h("span.action-label", "Волна"));
     const likeBtn = h("button.mac-circle-btn", {
       title: "Нравится",
       onclick: () => P.current && P.toggleLike(P.current),
@@ -93,9 +94,11 @@
       artistBtn.textContent = track?.artistList?.[0]?.name || track?.artists || MY_WAVE;
       trackBtn.textContent = track ? V.fullTitle(track) : "Нажми «Слушать», чтобы запустить поток";
 
+      playBtn.title = track ? (P.isPlaying ? "Пауза" : "Продолжить") : "Слушать";
+      playBtn.setAttribute("aria-label", playBtn.title);
       playBtn.replaceChildren(
         P.isLoading ? h("span.spinner.dark.small") : V.glyph(track && P.isPlaying ? "pause" : "play", 13),
-        h("span", track ? (P.isPlaying ? "Пауза" : "Продолжить") : "Слушать"));
+        h("span.action-label", playBtn.title));
 
       waveBtn.hidden = !track || P.isWave;
       const liked = Boolean(track && P.isLiked(track));

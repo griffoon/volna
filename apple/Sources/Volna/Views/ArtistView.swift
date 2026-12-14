@@ -440,7 +440,7 @@ struct ArtistView: View {
                     }
 
                     Text(info?.artist.name ?? name)
-                        .font(Brand.display(44))
+                        .font(Brand.pageTitle)
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .minimumScaleFactor(0.5)

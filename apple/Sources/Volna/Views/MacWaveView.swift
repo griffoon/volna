@@ -25,15 +25,15 @@ struct MacWaveView: View {
     private var hasTrack: Bool { player.current != nil }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                heroBanner
-                    .padding(.horizontal, 24)
-                    .padding(.top, 28)
-
-                HomeSections()
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    heroBanner(width: geometry.size.width - 40)
+                        .padding(.horizontal, 20)
+                    HomeSections()
+                }
+                .padding(.vertical, 20)
             }
-            .padding(.bottom, 40)
         }
         .contentMargins(.top, 0, for: .scrollContent)
         .scrollIndicators(.automatic)
@@ -45,13 +45,17 @@ struct MacWaveView: View {
 
     // MARK: Hero Banner
 
-    private var heroBanner: some View {
-        HStack(spacing: 22) {
+    private func heroBanner(width: CGFloat) -> some View {
+        let narrow = width < 480
+        let compact = width < 650
+        let side: CGFloat = compact ? 124 : 160
+        let layout = narrow ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 20))
+        return layout {
             // Cover or Wave emblem — clicking opens the fullscreen player
             if let track = player.current {
                 Button(action: openFullscreen) {
                     CoverImage(uri: track.cover, size: 600, corner: 14)
-                        .frame(width: 156, height: 156)
+                        .frame(width: side, height: side)
                         .shadow(color: .black.opacity(0.55), radius: 22, y: 10)
                         .overlay {
                             if coverHovered {
@@ -92,15 +96,15 @@ struct MacWaveView: View {
                         .foregroundStyle(Brand.acid)
                         .symbolEffect(.variableColor.iterative, options: .repeating)
                 }
-                .frame(width: 156, height: 156)
+                .frame(width: side, height: side)
             }
 
             // Controls & metadata
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 // Top status + Wave settings button
                 HStack(spacing: 10) {
                     Text(statusLine)
-                        .font(Brand.mono(11, weight: .bold))
+                        .font(Brand.mono(12, weight: .semibold))
                         .foregroundStyle(Brand.acid)
                         .lineLimit(1)
                         .padding(.horizontal, 9)
@@ -110,8 +114,11 @@ struct MacWaveView: View {
                     Spacer(minLength: 8)
 
                     Button(action: openWaveSettings) {
-                        Label("Настроить волну", systemImage: "slider.horizontal.3")
-                            .font(Brand.mono(11, weight: .semibold))
+                        HStack(spacing: 6) {
+                            Image(systemName: "slider.horizontal.3")
+                            if !compact { Text("Настроить волну") }
+                        }
+                            .font(Brand.mono(12, weight: .medium))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(.white.opacity(0.85))
@@ -122,6 +129,8 @@ struct MacWaveView: View {
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
+                    .accessibilityLabel("Настроить волну")
+                    .help("Настроить волну")
                 }
 
                 // Artist / Headline + Track title
@@ -133,10 +142,10 @@ struct MacWaveView: View {
                             }
                         } label: {
                             Text(track.artists.first?.name ?? "Моя волна")
-                                .font(Brand.display(34))
+                                .font(Brand.pageTitle)
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.6)
+                                .minimumScaleFactor(0.77)
                         }
                         .buttonStyle(.plain)
 
@@ -144,14 +153,14 @@ struct MacWaveView: View {
                             if let album = track.albums?.first { openAlbum(album) }
                         } label: {
                             Text(track.fullTitle)
-                                .font(Brand.mono(14, weight: .medium))
+                                .font(Brand.mono(15, weight: .regular))
                                 .foregroundStyle(.white.opacity(0.75))
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
                     } else {
                         Text("МОЯ ВОЛНА")
-                            .font(Brand.display(38))
+                            .font(Brand.pageTitle)
                             .foregroundStyle(.white)
                         Text("бесконечный поток под твоё настроение")
                             .font(Brand.mono(13))
@@ -175,25 +184,33 @@ struct MacWaveView: View {
                                 Image(systemName: hasTrack && player.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: 13, weight: .bold))
                             }
-                            Text(hasTrack ? (player.isPlaying ? "Пауза" : "Продолжить") : "Включить")
-                                .font(Brand.mono(12, weight: .bold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                            if !compact {
+                                Text(playTitle)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .fixedSize()
+                            }
                         }
                         .foregroundStyle(.black)
-                        .padding(.horizontal, 16)
-                        .frame(height: 36)
+                        .padding(.horizontal, compact ? 0 : 16)
+                        .frame(minWidth: 36, minHeight: 36)
                         .background(Brand.acid, in: .capsule)
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
+                    .accessibilityLabel(playTitle)
+                    .help(playTitle)
 
                     if let track = player.current {
                         if !player.isWave {
                             Button {
                                 player.startWave()
                             } label: {
-                                Label("Волна", systemImage: "waveform")
+                                HStack(spacing: 6) {
+                                    Image(systemName: "waveform")
+                                    if !compact { Text("Волна") }
+                                }
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel("Волна")
                                     .font(Brand.mono(12, weight: .semibold))
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
@@ -204,6 +221,7 @@ struct MacWaveView: View {
                             }
                             .buttonStyle(.plain)
                             .fixedSize()
+                            .help("Волна")
                         }
 
                         let liked = session.isLiked(track)
@@ -259,7 +277,7 @@ struct MacWaveView: View {
                                     pick(option)
                                 } label: {
                                     Text(option.name.lowercased())
-                                        .font(Brand.mono(11, weight: active ? .bold : .medium))
+                                        .font(Brand.mono(12, weight: active ? .semibold : .regular))
                                         .foregroundStyle(active ? .black : .white.opacity(0.8))
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
@@ -276,8 +294,7 @@ struct MacWaveView: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 26)
-        .padding(.vertical, 24)
+        .padding(compact ? 16 : 20)
         .frame(minWidth: 0, maxWidth: .infinity)
         .background {
             ZStack {
@@ -339,6 +356,10 @@ struct MacWaveView: View {
                 }
             )
         )
+    }
+
+    private var playTitle: String {
+        hasTrack ? (player.isPlaying ? "Пауза" : "Продолжить") : "Включить"
     }
 
     private var statusLine: String {

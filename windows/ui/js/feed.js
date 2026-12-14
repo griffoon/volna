@@ -77,7 +77,7 @@
     const refreshLabel = h("span", "обновить");
     const refresh = h("button.capsule-outline", { onclick: () => load(true) }, refreshIcon, refreshLabel);
     const body = h("div.feed-body", V.loading());
-    const el = h("div.feed", h("div.feed-head", h("span.feed-kicker", "> рекомендации"), refresh), body);
+    const el = h("div.feed", h("div.feed-head", h("h2.feed-kicker", "Рекомендации"), refresh), body);
 
     function toggle(title) {
       if (collapsed.has(title)) collapsed.delete(title); else collapsed.add(title);

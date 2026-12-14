@@ -49,6 +49,7 @@ struct MacRootView: View {
     @State private var inspector: MacInspectorTab? = nil
     @State private var showSidebar = true
     @State private var sidebarBtnHover = false
+    @State private var sidebarButtonCenter = CGPoint(x: 96, y: 16)
     @State private var showIdle = false
     @State private var isMiniPlayer = false
     @State private var miniFloating = true
@@ -111,6 +112,15 @@ struct MacRootView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: isMiniPlayer)
         .background(MacWindowAccessor { window in
             if hostWindow !== window { hostWindow = window }
+            // AppKit positions the traffic lights differently across macOS versions.
+            if !isMiniPlayer, !window.styleMask.contains(.fullScreen),
+               let zoom = window.standardWindowButton(.zoomButton), !zoom.isHidden {
+                let rect = zoom.convert(zoom.bounds, to: nil)
+                let center = CGPoint(x: rect.maxX + 28, y: window.frame.height - rect.midY)
+                if center.y > 0, center.y < 32, center != sidebarButtonCenter {
+                    sidebarButtonCenter = center
+                }
+            }
         })
         .onAppear {
             if keyMonitor == nil {
@@ -262,21 +272,22 @@ struct MacRootView: View {
             HStack(spacing: 8) {
                 Button(action: toggleSidebar) {
                     Image(systemName: "sidebar.left")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(showSidebar ? .white.opacity(0.8) : Brand.acid)
-                        .frame(width: 28, height: 22)
-                        .background(.white.opacity(sidebarBtnHover ? 0.14 : 0.06), in: .rect(cornerRadius: 6))
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(.white.opacity(sidebarBtnHover ? 0.9 : 0.58))
+                        .frame(width: 28, height: 24)
+                        .background(.white.opacity(sidebarBtnHover ? 0.12 : 0), in: .rect(cornerRadius: 6))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .onHover { hovering in sidebarBtnHover = hovering }
                 .keyboardShortcut("s", modifiers: [.command, .control])
                 .help(showSidebar ? "Скрыть сайдбар (⌃⌘S)" : "Показать сайдбар (⌃⌘S)")
-                .padding(.leading, 72)
+                .accessibilityLabel(showSidebar ? "Скрыть боковую панель" : "Показать боковую панель")
+                .padding(.leading, sidebarButtonCenter.x - 12 - 14)
 
                 Spacer(minLength: 0)
             }
-            .frame(height: 28)
+            .frame(height: sidebarButtonCenter.y * 2)
             .contentShape(.rect)
             .onTapGesture(count: 2) {
                 (hostWindow ?? NSApp.keyWindow ?? NSApp.mainWindow)?.zoom(nil)
@@ -482,11 +493,11 @@ struct MacRootView: View {
                         sidebarItem("Коллекция", symbol: "music.note.square.stack", value: .library)
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text("ПЛЕЙЛИСТЫ")
-                                .font(Brand.mono(10, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.4))
+                                .font(Brand.mono(11, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.55))
                             Spacer()
                             Button {
                                 newPlaylistTitle = ""
@@ -515,13 +526,13 @@ struct MacRootView: View {
                                         .foregroundStyle(selected ? Brand.acid : .white.opacity(0.45))
                                         .frame(width: 18)
                                     Text(playlist.title)
-                                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
                                         .foregroundStyle(selected ? .white : .white.opacity(0.8))
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
                                 }
                                 .padding(.horizontal, 10)
-                                .frame(height: 30)
+                                .frame(height: 32)
                                 .background(selected ? Brand.acid.opacity(0.14) : .clear, in: .rect(cornerRadius: 7))
                                 .contentShape(.rect)
                             }
@@ -585,8 +596,8 @@ struct MacRootView: View {
     private func sidebarGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(Brand.mono(10, weight: .bold))
-                .foregroundStyle(.white.opacity(0.4))
+                .font(Brand.mono(11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.55))
                 .padding(.horizontal, 10)
                 .padding(.bottom, 4)
             content()
@@ -604,16 +615,16 @@ struct MacRootView: View {
                     .foregroundStyle(selected || symbol == "heart.fill" ? Brand.acid : .white.opacity(0.55))
                     .frame(width: 18)
                 Text(title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? .white : .white.opacity(0.85))
                 Spacer()
                 if let badge {
                     Text(badge)
-                        .font(Brand.mono(10, weight: .medium))
+                        .font(Brand.mono(11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.45))
                 } else if let shortcut {
                     Text(shortcut)
-                        .font(Brand.mono(10, weight: .medium))
+                        .font(Brand.mono(11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.35))
                 }
             }

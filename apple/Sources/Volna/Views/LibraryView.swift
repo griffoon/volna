@@ -79,7 +79,11 @@ struct LibraryView: View {
                 .font(Brand.mono(11, weight: .medium))
                 .foregroundStyle(Brand.acid)
             Text("КОЛЛЕКЦИЯ")
+                #if os(macOS)
+                .font(Brand.pageTitle)
+                #else
                 .font(Brand.display(46))
+                #endif
                 .foregroundStyle(.white)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
@@ -128,7 +132,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 14) {
             TerminalLabel(text: "плейлисты | \(playlists.count)").padding(.horizontal, 20)
             #if os(macOS)
-            let cols = [GridItem(.adaptive(minimum: 175, maximum: 215), spacing: 18)]
+            let cols = [GridItem(.adaptive(minimum: Brand.cardSide, maximum: 164), spacing: 14, alignment: .top)]
             #else
             let cols = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
             #endif
@@ -343,12 +347,20 @@ private struct PlaylistStack: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Brand.acid)
                 Text(title)
+                    #if os(macOS)
+                    .font(Brand.cardTitle)
+                    #else
                     .font(.system(size: 15, weight: .semibold))
+                    #endif
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
             Text(count.map { "\($0) трк" } ?? (isNew ? "создать" : " "))
+                #if os(macOS)
+                .font(Brand.cardCaption)
+                #else
                 .font(Brand.mono(11))
+                #endif
                 .foregroundStyle(.white.opacity(0.45))
         }
     }
@@ -505,7 +517,7 @@ struct LikedTracksView: View {
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Brand.acid)
                             Text("Мне нравится")
-                                .font(Brand.display(36))
+                                .font(Brand.pageTitle)
                                 .foregroundStyle(.white)
                         }
                         Spacer()
@@ -1021,7 +1033,7 @@ struct AlbumView: View {
                         .foregroundStyle(Brand.acid)
 
                     Text(album.title)
-                        .font(Brand.display(30))
+                        .font(Brand.pageTitle)
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)

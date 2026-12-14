@@ -75,12 +75,7 @@ struct MetatagView: View {
                         shelf {
                             ForEach(playlists) { playlist in
                                 AppLink(route: .playlist(playlist)) { PlaylistView(playlist: playlist) } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        CoverImage(uri: playlist.coverURI, size: 300).frame(width: 132, height: 132)
-                                        Text(playlist.title).font(.system(size: 14, weight: .semibold))
-                                            .foregroundStyle(.white).lineLimit(2)
-                                    }
-                                    .frame(width: 132, alignment: .leading)
+                                    PlaylistCard(playlist: playlist)
                                 }
                             }
                         }

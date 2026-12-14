@@ -161,31 +161,30 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 6px 12px 10px;
+  padding: 0 12px 10px;
   background: #000;
 }
 
 .desktop-topbar {
-  height: 28px;
+  height: 32px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 4px;
+  padding: 0 14px;
   flex: none;
 }
 .sidebar-toggle-btn {
   width: 28px;
   height: 24px;
-  border-radius: 999px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.78);
-  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.58);
+  background: transparent;
   transition: background 0.14s ease, color 0.14s ease;
 }
 .sidebar-toggle-btn:hover { background: rgba(255, 255, 255, 0.13); color: #fff; }
-.sidebar-toggle-btn.collapsed { color: var(--acid); }
+.sidebar-toggle-btn .icon { width: 16px; height: 16px; }
 .desktop-brand-pill {
   font: 600 12px var(--sans);
   color: rgba(255, 255, 255, 0.4);
@@ -233,6 +232,7 @@ html, body {
   flex-direction: column;
   gap: 2px;
 }
+.sb-group > .sb-group-title { padding: 0 10px 4px; }
 .sb-group-head {
   display: flex;
   align-items: center;
@@ -240,9 +240,9 @@ html, body {
   padding: 0 10px 4px;
 }
 .sb-group-title {
-  font: 700 10px var(--mono);
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.38);
+  font: 600 11px var(--sans);
+  letter-spacing: 0.03em;
+  color: var(--dim);
   text-transform: uppercase;
 }
 .sb-add-btn {
@@ -264,7 +264,7 @@ html, body {
   align-items: center;
   gap: 9px;
   color: rgba(255, 255, 255, 0.82);
-  font: 500 13px var(--sans);
+  font: 400 13px var(--sans);
   text-align: left;
   transition: background 0.14s ease, color 0.14s ease;
 }
@@ -289,7 +289,7 @@ html, body {
   white-space: nowrap;
 }
 .sb-item-meta {
-  font: 500 10.5px var(--mono);
+  font: 500 11px var(--sans);
   color: rgba(255, 255, 255, 0.38);
   flex: none;
 }
@@ -332,7 +332,7 @@ html, body {
 }
 .desktop-center .content {
   max-width: 1080px;
-  padding: 24px 28px 60px;
+  padding: 20px;
 }
 .desktop-center .page-bar {
   height: 50px;
@@ -583,18 +583,18 @@ html, body {
 .mac-wave-page {
   height: 100%;
   overflow-y: auto;
-  padding: 20px 26px 48px;
+  padding: 20px;
   scrollbar-width: none;
 }
 .mac-wave-page::-webkit-scrollbar { display: none; }
 .mac-wave-hero {
   position: relative;
-  border-radius: 20px;
+  border-radius: 18px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: #08080a;
-  padding: 24px 26px;
-  margin-bottom: 28px;
+  padding: 20px;
+  margin-bottom: 20px;
 }
 .mac-wave-hero canvas.viz {
   position: absolute;
@@ -615,12 +615,12 @@ html, body {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 20px;
 }
 .hero-cover-wrap {
   position: relative;
-  width: 156px;
-  height: 156px;
+  width: 160px;
+  aspect-ratio: 1;
   border-radius: 16px;
   overflow: hidden;
   flex: none;
@@ -628,8 +628,8 @@ html, body {
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
 }
 .hero-cover-wrap .cover {
-  width: 156px;
-  height: 156px;
+  width: 100%;
+  height: 100%;
   border-radius: 16px !important;
 }
 .mac-wave-info {
@@ -646,7 +646,7 @@ html, body {
   gap: 10px;
 }
 .mac-wave-badge {
-  font: 700 11px var(--mono);
+  font: 600 12px var(--sans);
   color: var(--acid);
   padding: 4px 10px;
   border-radius: 999px;
@@ -660,13 +660,13 @@ html, body {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.09);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  font: 600 11.5px var(--sans);
+  font: 500 12px var(--sans);
   color: rgba(255, 255, 255, 0.88);
 }
 .mac-wave-tune:hover { background: rgba(255, 255, 255, 0.16); }
 .mac-wave-artist {
-  font: 800 32px/1.1 var(--sans-display);
-  letter-spacing: -0.03em;
+  font: var(--page-title);
+  letter-spacing: -0.02em;
   color: #fff;
   text-align: left;
   overflow: hidden;
@@ -674,7 +674,7 @@ html, body {
   white-space: nowrap;
 }
 .mac-wave-track {
-  font: 500 14px/1.25 var(--sans);
+  font: 400 15px/1.25 var(--sans);
   color: rgba(255, 255, 255, 0.72);
   text-align: left;
   overflow: hidden;
@@ -685,8 +685,7 @@ html, body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 2px;
+  gap: 8px;
 }
 .mac-pill-acid {
   height: 38px;
@@ -725,6 +724,10 @@ html, body {
 }
 .mac-circle-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
 .mac-circle-btn.liked { color: var(--acid); }
+.mac-wave-actions button { height: 36px; font-weight: 600; }
+.mac-wave-actions .mac-circle-btn { width: 36px; }
+.mac-wave-actions .mac-pill-acid { padding-inline: 16px; }
+.mac-wave-actions .mac-pill-dark { padding-inline: 12px; }
 .mac-wave-chips {
   display: flex;
   flex-wrap: wrap;
@@ -737,10 +740,11 @@ html, body {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  font: 600 11.5px var(--sans);
+  font: 400 12px var(--sans);
   color: rgba(255, 255, 255, 0.78);
 }
 .mac-chip.on {
+  font-weight: 600;
   background: var(--acid);
   border-color: transparent;
   color: #050506;
@@ -1290,9 +1294,20 @@ body.mini-mode .undo-toast { bottom: 5px; max-width: 95vw; font-size: 11px; }
 .settings-panel > .sheet-grab { display: none; }
 .ms-pane-body .choice { min-height: 42px; flex: none; }
 .ms-pane-body .eq { padding: 0; }
-@container (max-width: 540px) {
-  .mac-wave-page { padding: 12px; }
-  .mac-wave-inner { flex-direction: column; align-items: stretch; gap: 12px; }
+/* Breakpoints include the page's two 20px gutters. */
+@container (width < 690px) {
+  .mac-wave-hero { padding: 16px; }
+  .hero-cover-wrap { width: 124px; }
+  .mac-wave-hero .action-label { display: none; }
+  .mac-wave-actions :is(.mac-pill-acid, .mac-pill-dark), .mac-wave-tune {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .mac-wave-tune { height: 28px; }
+}
+@container (width < 520px) {
+  .mac-wave-inner { flex-direction: column; align-items: stretch; gap: 16px; }
   .hero-cover-wrap { align-self: center; }
   .mac-wave-top { flex-wrap: wrap; }
 }
@@ -1310,7 +1325,7 @@ body.mini-mode .undo-toast { bottom: 5px; max-width: 95vw; font-size: 11px; }
   .fs-body { gap: 12px; padding-inline: 12px; }
 }
 .action-chip.on { color: var(--acid); }
-.saved-cd { width: 116px; display: grid; gap: 6px; text-align: left; flex: none; }
+.saved-cd { width: var(--card-side); display: grid; gap: 6px; text-align: left; flex: none; }
 .saved-cd .cover { aspect-ratio: 1; border: 4px solid #595960; }
 .artwork-view { display: grid; justify-items: center; align-content: center; gap: 22px; height: 100%; perspective: 900px; }
 .artwork-view > .cover { width: min(62vh, 75vw); height: auto; aspect-ratio: 1; }

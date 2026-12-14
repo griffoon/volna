@@ -218,7 +218,8 @@
       group("Коллекция", liked, sidebarItem("history", "История", "history"), sidebarItem("library", "Коллекция", "collection")),
       h("div.sb-group", h("div.sb-group-head", h("div.sb-group-title", "Плейлисты"), create), items)),
       h("div.sb-footer", devices, button("sb-footer-btn", "Настройки", "gear", () => V.openSettings())));
-    const toggle = button("sidebar-toggle-btn", "Скрыть или показать боковую панель", "sidebar", () => V.toggleSidebar());
+    const toggle = button("sidebar-toggle-btn", "Скрыть боковую панель", "sidebar", () => V.toggleSidebar());
+    toggle.setAttribute("aria-expanded", "true");
     const shell = h("main.desktop-shell", h("div.desktop-topbar", toggle),
       h("div.desktop-main", sidebar, h("div.desktop-center", root), inspector()), dock());
     document.body.append(shell);
@@ -226,6 +227,8 @@
     V.toggleSidebar = () => {
       const hidden = shell.classList.toggle("sidebar-hidden");
       sidebar.inert = hidden;
+      toggle.title = hidden ? "Показать боковую панель" : "Скрыть боковую панель";
+      toggle.setAttribute("aria-label", toggle.title);
       toggle.setAttribute("aria-expanded", String(!hidden));
       V.invoke("resize_window_delta", { deltaW: hidden ? -234 : 234, minW: 726 }).catch(V.logError);
     };

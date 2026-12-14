@@ -22,12 +22,27 @@ struct HomeSections: View {
     private static let chartLength = 10
     private static let maxRecent = 12
 
+    #if os(macOS)
+    private let sectionSpacing: CGFloat = 20
+    private let refreshHeight: CGFloat = 28
+    #else
+    private let sectionSpacing: CGFloat = 34
+    private let refreshHeight: CGFloat = 34
+    #endif
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 34) {
+        VStack(alignment: .leading, spacing: sectionSpacing) {
             HStack {
+                #if os(macOS)
+                Text("Рекомендации")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                #else
                 Text("> рекомендации")
                     .font(Brand.mono(12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
+                #endif
                 Spacer()
                 Button {
                     Haptics.tap(); Task { await reload(); Haptics.success() }
@@ -36,7 +51,7 @@ struct HomeSections: View {
                         .font(Brand.mono(12, weight: .bold))
                         .foregroundStyle(Brand.acid)
                         .padding(.horizontal, 12)
-                        .frame(height: 34)
+                        .frame(height: refreshHeight)
                         .overlay(Capsule().stroke(Brand.acid.opacity(0.6), lineWidth: 1))
                         .symbolEffect(.rotate, value: loading)
                 }
@@ -117,8 +132,10 @@ struct HomeSections: View {
                     .padding(.horizontal, 20)
             }
         }
+        #if os(iOS)
         .padding(.top, 28)
         .padding(.bottom, 120)
+        #endif
         .buttonStyle(.plain)
         .task { await load() }
     }
@@ -249,10 +266,18 @@ struct HomeSections: View {
 struct PlaylistCard: View {
     let playlist: Playlist
 
+    #if os(macOS)
+    private let side = Brand.cardSide
+    private let titleFont = Brand.cardTitle
+    #else
+    private let side: CGFloat = 156
+    private let titleFont: Font = Brand.display(15)
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             CoverImage(uri: playlist.coverURI, size: 400, corner: 12)
-                .frame(width: 156, height: 156)
+                .frame(width: side, height: side)
                 .overlay(alignment: .bottomLeading) {
                     if let count = playlist.trackCount {
                         Text("\(count) трк")
@@ -264,47 +289,67 @@ struct PlaylistCard: View {
                     }
                 }
             Text(playlist.title)
-                .font(Brand.display(15))
+                .font(titleFont)
                 .foregroundStyle(.white)
                 .lineLimit(2)
         }
-        .frame(width: 156, alignment: .leading)
+        .frame(width: side, alignment: .leading)
     }
 }
 
 struct AlbumCard: View {
     let album: Album
 
+    #if os(macOS)
+    private let side = Brand.cardSide
+    private let titleFont = Brand.cardTitle
+    #else
+    private let side: CGFloat = 132
+    private let titleFont: Font = .system(size: 14, weight: .semibold)
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             CoverImage(uri: album.coverUri, size: 300)
-                .frame(width: 132, height: 132)
+                .frame(width: side, height: side)
             Text(album.title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(titleFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
             Text((album.artists?.first?.name ?? "").lowercased())
+                #if os(macOS)
+                .font(Brand.cardCaption)
+                #else
                 .font(Brand.mono(11))
+                #endif
                 .foregroundStyle(.white.opacity(0.5))
                 .lineLimit(1)
         }
-        .frame(width: 132, alignment: .leading)
+        .frame(width: side, alignment: .leading)
     }
 }
 
 struct ArtistCard: View {
     let artist: Artist
 
+    #if os(macOS)
+    private let side = Brand.cardSide
+    private let titleFont = Brand.cardTitle
+    #else
+    private let side: CGFloat = 104
+    private let titleFont: Font = Brand.mono(12, weight: .medium)
+    #endif
+
     var body: some View {
         VStack(spacing: 8) {
-            CoverImage(uri: artist.cover?.uri, size: 200, corner: 60)
-                .frame(width: 104, height: 104)
+            CoverImage(uri: artist.cover?.uri, size: 200, corner: side / 2)
+                .frame(width: side, height: side)
             Text(artist.name.lowercased())
-                .font(Brand.mono(12, weight: .medium))
+                .font(titleFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
         }
-        .frame(width: 110)
+        .frame(width: max(110, side))
     }
 }
 

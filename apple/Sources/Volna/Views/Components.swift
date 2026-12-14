@@ -194,7 +194,11 @@ struct TerminalHeader: View {
                     .foregroundStyle(.white.opacity(0.5))
             }
             Text(title)
+                #if os(macOS)
+                .font(Brand.pageTitle)
+                #else
                 .font(Brand.display(34))
+                #endif
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
@@ -211,7 +215,7 @@ struct TerminalLabel: View {
     var body: some View {
         Text("// " + text)
             #if os(macOS)
-            .font(.system(size: 15, weight: .bold))
+            .font(Brand.sectionTitle)
             .accessibilityAddTraits(.isHeader)
             #else
             .font(Brand.mono(12, weight: .bold))

@@ -67,11 +67,19 @@ struct RecentContextLink<Label: View>: View {
 struct RecentCard: View {
     let context: RecentContext
 
+    #if os(macOS)
+    private let side = Brand.cardSide
+    private let titleFont = Brand.cardTitle
+    #else
+    private let side: CGFloat = 120
+    private let titleFont: Font = .system(size: 14, weight: .semibold)
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Group {
                 if let uri = context.coverURI {
-                    CoverImage(uri: uri, size: 300, corner: context.kind == "артист" ? 60 : 12)
+                    CoverImage(uri: uri, size: 300, corner: context.kind == "артист" ? side / 2 : 12)
                 } else {
                     ZStack {
                         Rectangle().fill(Brand.acid.opacity(0.15))
@@ -82,16 +90,20 @@ struct RecentCard: View {
                     .clipShape(.rect(cornerRadius: 12))
                 }
             }
-            .frame(width: 120, height: 120)
+            .frame(width: side, height: side)
             Text(context.title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(titleFont)
                 .foregroundStyle(.white)
                 .lineLimit(1)
             Text("> \(context.kind)")
+                #if os(macOS)
+                .font(Brand.cardCaption)
+                #else
                 .font(Brand.mono(11))
+                #endif
                 .foregroundStyle(.white.opacity(0.5))
         }
-        .frame(width: 120, alignment: .leading)
+        .frame(width: side, alignment: .leading)
     }
 }
 
