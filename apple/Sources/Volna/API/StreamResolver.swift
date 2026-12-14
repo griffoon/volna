@@ -6,9 +6,11 @@ struct StreamSource: Sendable, Equatable {
     let url: URL
     let codec: String
     let kbps: Int?
+    var isReplacement = false
 
     /// HUD line like `FLAC | 1411 kbps`.
     var label: String {
+        if isReplacement { return "FckCensor" }
         let name = codec.replacingOccurrences(of: "-mp4", with: "").uppercased()
         guard let kbps, kbps > 0 else { return name }
         return "\(name) | \(kbps) kbps"
@@ -21,7 +23,15 @@ struct StreamResolver: Sendable {
 
     let client: YMClient
 
-    func stream(for trackID: String, quality: Preferences.Quality) async throws -> StreamSource {
+    func stream(for trackID: String, quality: Preferences.Quality, allowReplacement: Bool = true) async throws -> StreamSource {
+        #if os(macOS)
+        if allowReplacement, UserDefaults.standard.bool(forKey: FckCensor.preferenceKey),
+           let url = await FckCensor.shared.replacement(for: trackID) {
+            try Task.checkCancellation()
+            return StreamSource(url: url, codec: "", kbps: nil, isReplacement: true)
+        }
+        #endif
+        try Task.checkCancellation()
         switch quality {
         case .lossless:
             if let source = try? await fileInfoSource(trackID: trackID, quality: "lossless") { return source }

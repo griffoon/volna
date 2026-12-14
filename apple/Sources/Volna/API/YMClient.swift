@@ -522,17 +522,24 @@ struct YMClient: Sendable {
     /// Key the Android app signs lyrics requests with.
     private static let lyricsSignKey = SymmetricKey(data: Data("p93jhgh689SBReK6ghtw62".utf8))
 
-    func lyrics(trackID: String, format: LyricsFormat) async throws -> (text: String, writers: [String]) {
+    func lyrics(trackID: String, format: LyricsFormat, durationMs: Int?) async throws -> (text: String, writers: [String]) {
         let numericID = trackID.split(separator: ":").first.map(String.init) ?? trackID
         let timestamp = String(Int(Date().timeIntervalSince1970))
         let mac = HMAC<SHA256>.authenticationCode(for: Data((numericID + timestamp).utf8), using: Self.lyricsSignKey)
-        let info: TrackLyrics = try await get(
-            "tracks/\(numericID)/lyrics",
-            query: ["format": format.rawValue, "timeStamp": timestamp, "sign": Data(mac).base64EncodedString()]
-        )
-        guard let url = URL(string: info.downloadUrl) else { throw YMError.badResponse }
-        let (data, _) = try await session.data(from: url)
-        return (String(decoding: data, as: UTF8.self), info.writers ?? [])
+        var query = ["format": format.rawValue, "timeStamp": timestamp, "sign": Data(mac).base64EncodedString()]
+        if let durationMs, durationMs > 0 { query["durationMs"] = String(durationMs) }
+        let info: TrackLyrics = try await get("tracks/\(numericID)/lyrics", query: query)
+        guard let url = URL(string: info.downloadUrl), url.scheme == "https", url.host() != nil else {
+            throw YMError.badResponse
+        }
+        let (data, response) = try await session.data(from: url)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              http.mimeType != "text/html",
+              let text = String(data: data, encoding: .utf8),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw YMError.badResponse }
+        return (text, info.writers ?? [])
     }
 
     // MARK: Transport
@@ -543,6 +550,8 @@ struct YMClient: Sendable {
         var components = URLComponents(url: Self.baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty {
             components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            // Some endpoints decode a literal plus as a space, including in the Base64 lyrics signature.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         var request = URLRequest(url: components.url!)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }

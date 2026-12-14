@@ -574,7 +574,9 @@ final class PlayerEngine {
         loadTask = Task {
             guard let client else { return }
             do {
-                let source = try await StreamResolver(client: client).stream(for: track.id.value, quality: quality)
+                let source = try await StreamResolver(client: client).stream(
+                    for: track.id.value, quality: quality, allowReplacement: retriedTrackID != track.id
+                )
                 guard !Task.isCancelled else { return }
                 standbyPlayer.pause()
                 stream = source
@@ -662,6 +664,13 @@ final class PlayerEngine {
             preloaded = nil
         }
     }
+
+    #if os(macOS)
+    func refreshPreloadedStream() {
+        invalidatePreload()
+        if !isCrossfading { preloadNext() }
+    }
+    #endif
 
     private func refillWave(thenAdvance: Bool) {
         guard let wave else { return }

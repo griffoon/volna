@@ -7,6 +7,9 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage(Preferences.Key.quality) private var quality = Preferences.Quality.high
     @AppStorage(Preferences.Key.crossfade) private var crossfade = 0.0
+    #if os(macOS)
+    @AppStorage(FckCensor.preferenceKey) private var fckCensorEnabled = false
+    #endif
     @AppStorage(Theme.coverAccentKey) private var coverAccent = true
     @AppStorage(HapticBass.storageKey) private var hapticBass = false
     @AppStorage(HapticBass.offsetKey) private var hapticOffset = 0.0
@@ -39,7 +42,7 @@ struct SettingsView: View {
     private static let releasesAPI = URL(string: "https://api.github.com/repos/griffoon/volna/releases/latest")!
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.13.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.0"
     }
 
     private enum UpdateStatus {
@@ -186,6 +189,11 @@ struct SettingsView: View {
                             .labelsHidden()
                             .frame(width: 170)
                         }
+
+                        Divider().overlay(.white.opacity(0.08))
+
+                        Toggle("Версии без цензуры (FckCensor)", isOn: $fckCensorEnabled)
+                            .onChange(of: fckCensorEnabled) { _, _ in player.refreshPreloadedStream() }
 
                         Divider().overlay(.white.opacity(0.08))
 

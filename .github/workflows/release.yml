@@ -47,6 +47,7 @@ jobs:
           bash build-mac.sh release
           ditto -c -k --sequesterRsrc --keepParent build/Volna.app build/Volna-macOS-arm64.zip
           hdiutil create -volname "Волна" -srcfolder build/Volna.app -ov -format UDZO build/Volna-macOS-arm64.dmg
+          ditto -c -k --keepParent browser-extension build/Volna-Yandex-Browser.zip
 
       - name: Build iOS Volna-iOS.ipa (Unsigned for SideStore / AltStore)
         working-directory: apple
@@ -61,6 +62,7 @@ jobs:
             apple/build/Volna-macOS-arm64.dmg
             apple/build/Volna-macOS-arm64.zip
             apple/build/Volna-iOS.ipa
+            apple/build/Volna-Yandex-Browser.zip
 
   build-windows:
     name: Windows (x64)
@@ -125,6 +127,7 @@ jobs:
             release-assets/Volna-macOS-arm64.dmg
             release-assets/Volna-macOS-arm64.zip
             release-assets/Volna-iOS.ipa
+            release-assets/Volna-Yandex-Browser.zip
             release-assets/volna.exe
             release-assets/WebView2Loader.dll
             release-assets/Volna-Windows-x64.zip

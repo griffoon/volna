@@ -56,19 +56,17 @@ final class LyricsLoader {
             return
         }
         lyrics = nil
+        writers = []
         source = nil
         guard let client else { return }
 
-        let info = track.lyricsInfo
         var result: (Lyrics, [String]) = (.unavailable, [])
-        if info?.hasAvailableSyncLyrics != false,
-           let synced = try? await client.lyrics(trackID: key, format: .synced) {
+        if let synced = try? await client.lyrics(trackID: key, format: .synced, durationMs: track.durationMs) {
             let lines = LRCParser.parse(synced.text)
             if !lines.isEmpty { result = (.synced(lines), synced.writers) }
         }
-        if case .unavailable = result.0, info?.hasAvailableTextLyrics != false,
-           let text = try? await client.lyrics(trackID: key, format: .text),
-           !text.text.isEmpty {
+        if case .unavailable = result.0, !Task.isCancelled,
+           let text = try? await client.lyrics(trackID: key, format: .text, durationMs: track.durationMs) {
             result = (.plain(text.text), text.writers)
         }
         var source: String? = nil
@@ -77,7 +75,9 @@ final class LyricsLoader {
             source = "lrclib.net"
         }
         guard !Task.isCancelled else { return }
-        cache[key] = (result.0, result.1, source)
         (lyrics, writers, self.source) = (result.0, result.1, source)
+        // A transient download failure should be retried when the track is opened again.
+        if case .unavailable = result.0 { return }
+        cache[key] = (result.0, result.1, source)
     }
 }
