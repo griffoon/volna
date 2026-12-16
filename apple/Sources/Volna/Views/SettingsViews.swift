@@ -43,7 +43,7 @@ struct SettingsView: View {
     private static let repoURL = URL(string: "https://github.com/griffoon/volna")!
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.4"
     }
 
     var body: some View {
