@@ -34,7 +34,7 @@
       V.coverImage = image;
       V.viz?.setCover(image);
       const follows = V.store.get("coverAccent2", true);
-      setAccent((follows && V.dominantAccent(V.pixels(image, 32, 32))) || ACID);
+      setAccent((follows && V.coverColors(V.pixels(image, 64, 64))?.accent) || ACID);
     } catch (error) {
       if (mine !== themeToken) return;
       V.coverImage = null;

@@ -326,29 +326,43 @@ window.V = window.V || {};
   V.rgbToHsv = rgbToHsv;
   V.hsvToRgb = hsvToRgb;
 
-  /// Strongest hue family by saturation × brightness, pushed bright enough to read on black.
-  /// Null for grey covers, which keep the acid default (Theme.dominantAccent).
-  V.dominantAccent = function dominantAccent(data) {
-    const buckets = 12;
-    const weight = new Array(buckets).fill(0);
-    const sums = Array.from({ length: buckets }, () => [0, 0, 0]);
+  // Same circular histogram, chroma weighting and contrast floor as Theme.coverColors.
+  V.coverColors = function coverColors(data) {
+    const n = 24;
+    const weights = Array(n).fill(0);
+    const sums = Array.from({ length: n }, () => [0, 0, 0]);
     for (let i = 0; i < data.length; i += 4) {
-      const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
-      const [h, s, v] = rgbToHsv(r, g, b);
-      if (s < 0.2 || v < 0.18) continue;
-      const bucket = Math.min(buckets - 1, Math.floor(h * buckets));
-      const w = s * s * v;
-      weight[bucket] += w;
-      sums[bucket][0] += r * w;
-      sums[bucket][1] += g * w;
-      sums[bucket][2] += b * w;
+      const rgb = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255];
+      const [h, , v] = rgbToHsv(...rgb);
+      const chroma = v - Math.min(...rgb);
+      if (v <= 0.12 || chroma <= 0.033) continue;
+      const bin = Math.round(h * n) % n;
+      const w = chroma * (0.5 + 0.5 * v);
+      weights[bin] += w;
+      rgb.forEach((c, j) => sums[bin][j] += c * w);
     }
-    let best = 0;
-    for (let i = 1; i < buckets; i++) if (weight[i] > weight[best]) best = i;
-    if (!(weight[best] > (data.length / 4) * 0.004)) return null;
-    const avg = sums[best].map((c) => c / weight[best]);
-    const [h, s, v] = rgbToHsv(...avg);
-    return hsvToRgb(h, Math.min(Math.max(s, 0.55), 0.9), Math.max(v, 0.92));
+    const groups = sums.map((sum, i) => {
+      const l = (i + n - 1) % n, r = (i + 1) % n;
+      const weight = weights[l] + weights[i] + weights[r];
+      const rgb = sum.map((c, j) => c + sums[l][j] + sums[r][j]);
+      const peak = Math.max(...rgb, 0.0001);
+      return { i, weight, tint: rgb.map(c => c / peak) };
+    }).sort((a, b) => b.weight - a.weight);
+    const best = groups[0];
+    if (best.weight <= data.length / 4 * 0.008) return null;
+    const tint = best.tint;
+    const highlight = groups.find(g => {
+      const d = Math.abs(g.i - best.i);
+      return Math.min(d, n - d) >= 3 && g.weight > best.weight * 0.28;
+    })?.tint ?? tint;
+    const brightness = tint[0] * 0.213 + tint[1] * 0.715 + tint[2] * 0.072;
+    const lift = Math.max(0, (0.58 - brightness) / Math.max(0.01, 1 - brightness));
+    return {
+      accent: tint.map(c => c * (1 - lift) + lift),
+      core: highlight.map(c => c * 0.82 + 0.18),
+      glow: tint.map(c => c * 0.92),
+      shade: tint.map((c, j) => c * 0.34 + highlight[j] * 0.12),
+    };
   };
 
   /// Small RGBA pixel buffer of an image (for accent picking and ASCII art).

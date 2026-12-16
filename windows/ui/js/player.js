@@ -154,7 +154,7 @@
   }
 
   // ---------- loading ----------
-  async function loadCurrent(fadeSeconds = 0, reloading = false) {
+  async function loadCurrent(fadeSeconds = 0, reloading = false, allowReplacement = true) {
     const track = P.current;
     if (!track) return;
     restored = false;
@@ -163,6 +163,7 @@
     const token = ++loadToken;
     endHandled = false;
     P.isLoading = true;
+    if (!fadeSeconds) P.isPlaying = false;
     P.elapsed = 0;
     P.elapsedStamp = performance.now();
     P.duration = (track.durationMs || 0) / 1000;
@@ -172,7 +173,7 @@
     try {
       const quality = V.store.get("quality", "high");
       P.applyNormalization();
-      const fckCensor = V.store.get("fckCensorEnabled", false);
+      const fckCensor = allowReplacement && V.store.get("fckCensorEnabled", false);
       const source = await V.invoke("play_track", { trackId: track.id, quality, fadeSeconds, fckCensor });
       if (token !== loadToken) return;
       P.stream = source;
@@ -305,18 +306,23 @@
     resetOrder();
     P.queue = [];
     P.index = 0;
+    const token = ++loadToken;
+    P.isPlaying = false;
+    P.stream = null;
     P.isLoading = true;
-    V.invoke("set_playing", { playing: false }).catch(V.logError);
     changed();
     try {
+      await V.invoke("cancel_playback");
+      if (token !== loadToken) return;
       const batch = await V.invoke("wave_start", { seeds: finalSeeds });
-      if (P.source.kind !== "wave" || P.source.title !== title) return;
+      if (token !== loadToken || P.source.kind !== "wave" || P.source.title !== title) return;
       P.waveTag = batch.tag;
       log("radioStarted | ok");
       P.queue = batch.tracks;
       P.index = 0;
       loadCurrent();
     } catch (error) {
+      if (token !== loadToken) return;
       P.isLoading = false;
       P.errorMessage = String(error);
       changed();
@@ -336,7 +342,7 @@
   };
 
   P.togglePlay = () => {
-    if (!P.current) return;
+    if (P.isLoading || !P.current) return;
     if (restored) { resumeAt = P.elapsed; return loadCurrent(); }
     if (!P.isPlaying && replacementPreferenceChanged) {
       resumeAt = P.elapsed;
@@ -378,6 +384,7 @@
   };
 
   P.seek = (seconds) => {
+    if (P.isLoading) return;
     const target = Math.max(0, Math.min(seconds, P.duration || seconds));
     P.elapsed = target;
     P.elapsedStamp = performance.now();
@@ -519,6 +526,10 @@
     try {
       const status = await V.invoke("playback_status");
       if (!restored && !P.isLoading && P.current && performance.now() - loadedAt > END_GRACE_MS) {
+        if (status.streamFailed && P.stream?.isReplacement && P.isPlaying) {
+          resumeAt = status.position;
+          return loadCurrent(0, true, false);
+        }
         P.elapsed = status.position;
         P.elapsedStamp = performance.now();
         if (status.duration > 0) P.duration = status.duration;

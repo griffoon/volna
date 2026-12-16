@@ -359,10 +359,12 @@ struct MacWaveView: View {
     }
 
     private var playTitle: String {
-        hasTrack ? (player.isPlaying ? "Пауза" : "Продолжить") : "Включить"
+        if player.isLoading { return "Загрузка…" }
+        return hasTrack ? (player.isPlaying ? "Пауза" : "Продолжить") : "Включить"
     }
 
     private var statusLine: String {
+        if player.isLoading { return "Загрузка трека…" }
         let mode = player.isWave || !hasTrack ? "Моя волна" : "Сейчас играет"
         return hasTrack && !player.isPlaying ? "\(mode) · пауза" : mode
     }

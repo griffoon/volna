@@ -772,7 +772,7 @@ html, body {
 .fs-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at center, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.74));
+  background: radial-gradient(circle at center, rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.68));
   pointer-events: none;
 }
 .fs-topbar {
@@ -785,14 +785,11 @@ html, body {
 }
 .fs-clock {
   height: 34px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.58);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font: 700 13px var(--mono);
+  font: 700 13px var(--sans);
   color: #fff;
 }
 .fs-clock span.date { font-weight: 500; font-size: 11.5px; color: rgba(255, 255, 255, 0.62); }
@@ -801,10 +798,9 @@ html, body {
   height: 34px;
   padding: 0 14px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.58);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
   color: rgba(255, 255, 255, 0.9);
-  font: 600 12px var(--mono);
+  font: 600 12px var(--sans);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -832,26 +828,49 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 44px;
+  gap: 52px;
   padding: 0 44px 28px;
 }
 .fs-player-col {
-  width: 360px;
+  width: 380px;
   max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
 }
-.fs-overlay.with-lyrics .fs-player-col { width: 320px; }
-.fs-cover {
-  width: 290px;
-  height: 290px;
-  border-radius: 18px !important;
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.65);
-  transition: width 0.25s ease, height 0.25s ease;
+.fs-overlay.with-lyrics .fs-player-col { width: 332px; }
+.fs-cover-host {
+  width: min(372px, 100%, calc(100vh - 362px));
+  aspect-ratio: 1;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.36);
 }
-.fs-overlay.with-lyrics .fs-cover { width: 250px; height: 250px; }
+.fs-overlay.with-lyrics .fs-cover-host { max-width: 324px; }
+.fs-cover-host .cover { height: 100%; border-radius: 18px !important; }
+.fs-transport .mac-circle-btn:not(:hover) { background: transparent; border-color: transparent; }
+.fs-transport .mac-circle-btn { width: 42px; height: 42px; }
+.fs-overlay.with-lyrics .fs-title { font-size: 21px; }
+.fs-overlay.with-lyrics .fs-vignette { background: radial-gradient(circle, #0007, #000b); }
+.fs-mic { width: 34px; justify-content: center; padding: 0; }
+.fs-vocal-panel {
+  position: absolute;
+  right: 24px;
+  top: 60px;
+  width: min(356px, 90vw);
+  padding: 16px;
+  border-radius: 16px;
+  background: #19191df5;
+  border: 1px solid #ffffff20;
+  box-shadow: 0 12px 40px #0008;
+}
+.fs-vocal-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+@media (max-width: 920px) {
+  .fs-body { padding-inline: 24px; gap: 24px; }
+  .fs-overlay.with-lyrics .fs-player-col { width: 282px; }
+  .fs-overlay.with-lyrics .fs-cover-host { max-width: 274px; }
+}
 .fs-titles {
   width: 100%;
   text-align: center;
@@ -860,13 +879,16 @@ html, body {
   gap: 4px;
 }
 .fs-title {
-  font: 700 22px/1.2 var(--sans-display);
+  font: 700 24px/1.2 var(--sans-display);
   color: #fff;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .fs-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 500 14.5px/1.2 var(--sans);
   color: rgba(255, 255, 255, 0.68);
 }
@@ -883,7 +905,7 @@ html, body {
 .fs-times {
   display: flex;
   justify-content: space-between;
-  font: 500 11px var(--mono);
+  font: 500 11px var(--sans);
   color: rgba(255, 255, 255, 0.55);
 }
 .fs-transport {
@@ -912,14 +934,12 @@ html, body {
 .fs-bottom-row .vol { flex: 1; }
 .fs-bottom-row .vol-value { display: none; }
 
-/* Right Lyrics Card with integrated Vocal Separation panel inside */
+/* Lyrics share the visualizer background. */
 .fs-lyrics-card {
   flex: 1;
-  max-width: 640px;
-  height: min(560px, calc(100vh - 130px));
-  background: rgba(0, 0, 0, 0.48);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 20px;
+  min-width: 0;
+  max-width: 600px;
+  height: min(620px, 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -927,24 +947,11 @@ html, body {
 .fs-lyrics-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 24px 28px 16px;
+  overflow: hidden;
+  padding-inline: 8px;
   scrollbar-width: none;
 }
 .fs-lyrics-scroll::-webkit-scrollbar { display: none; }
-.fs-vocal-footer {
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 12px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.fs-vocal-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
 
 /* ---------- Floating Square Mini-Player (264x264) ---------- */
 body.mini-mode .desktop-shell,
@@ -1283,11 +1290,7 @@ html:has(body.mini-mode), body.mini-mode { background: transparent !important; }
 .insp-body .track-row { padding-inline: 0; }
 .insp-body .tr-time { display: none; }
 .insp-body .vocal { width: 100%; }
-.fs-lyrics-scroll { overflow: hidden; }
-.fs-cover-host { width: min(290px, 32vw, 38vh); }
-.fs-overlay.with-lyrics .fs-cover-host { width: min(250px, 30vw, 38vh); }
 .fs-overlay { z-index: 25; }
-.fs-cover-host .cover { height: 100%; }
 .mini-square:focus-within .mini-sq-hud { opacity: 1; }
 body.mini-mode .undo-toast { bottom: 5px; max-width: 95vw; font-size: 11px; }
 .sheet-panel.settings-panel { inset: 0; margin: auto; width: fit-content; height: fit-content; border-radius: 18px; }
@@ -1311,18 +1314,57 @@ body.mini-mode .undo-toast { bottom: 5px; max-width: 95vw; font-size: 11px; }
   .hero-cover-wrap { align-self: center; }
   .mac-wave-top { flex-wrap: wrap; }
 }
-@media (max-width: 960px) {
-  .desktop-inspector { position: absolute; top: 40px; bottom: 93px; right: 12px; z-index: 5; box-shadow: -10px 0 30px #0009; }
+@media (width < 960px) {
+  .desktop-main { position: relative; }
+  .desktop-sidebar, .desktop-inspector {
+    position: absolute; inset-block: 0; z-index: 6; box-shadow: 0 0 32px #000c;
+  }
+  .desktop-sidebar { left: 0; }
+  .desktop-inspector { right: 0; }
+  .desktop-shell:not(.sidebar-hidden) .desktop-center { filter: brightness(.5); }
   .desktop-dock { gap: 6px; padding-inline: 8px; }
   .dock-left { gap: 6px; }
   .dock-meta { flex: 1; }
   .dock-center { gap: 2px; }
 }
-@media (max-width: 680px) {
-  .dock-left .dock-quick-actions, .dock-vol { display: none; }
-  .dock-right { flex: none; }
-  .dock-right .dock-vol { display: none; }
-  .fs-body { gap: 12px; padding-inline: 12px; }
+@media (width < 790px) {
+  .desktop-dock {
+    height: 106px; display: grid; grid-template-columns: minmax(0,1fr) auto;
+    grid-template-rows: 48px 30px; align-content: center; padding-inline: 10px;
+  }
+  .dock-left .dock-quick-actions { display: none; }
+  .dock-right { grid-column: 1 / -1; justify-content: center; }
+  .dock-right .dock-vol { width: 92px; }
+  .dock-center { gap: 5px; }
+  .dock-center > .dock-icon-btn:is(:first-child,:last-child) {
+    position: absolute; bottom: 9px;
+  }
+  .dock-center > .dock-icon-btn:first-child { right: calc(50% + 117px); }
+  .dock-center > .dock-icon-btn:last-child { left: calc(50% + 117px); }
+}
+@media (width < 680px) {
+  .fs-body { flex-direction: column; gap: 16px; padding: 0 24px 24px; }
+  .fs-overlay.with-lyrics .fs-player-col { width: min(380px, 100%); }
+  .fs-overlay.with-lyrics .fs-cover-host { display: none; }
+  .fs-lyrics-card { order: -1; min-height: 0; width: min(380px, 100%); }
+  .fs-lyrics-scroll .lyric { font-size: 22px; }
+  .fs-clock, .fs-spacer { display: none; }
+  .fs-topbar { justify-content: flex-end; padding: 16px; gap: 8px; }
+  .fs-topbar .fs-pill { padding-inline: 9px; }
+  .fs-topbar .fs-vocal-panel { right: 5%; }
+  .mac-settings { flex-direction: column; width: calc(100vw - 24px); }
+  .ms-sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; padding: 8px; }
+  .ms-title { display: none; }
+  .ms-account { flex: 1 0 100%; flex-direction: row; justify-content: space-between; }
+  .ms-account-row { gap: 8px; flex: none; }
+  .ms-pane { min-height: 0; }
+  .ms-pane-body { padding-inline: 12px; }
+}
+@media (width < 500px) {
+  .fs-topbar .fs-pill { width: 36px; justify-content: center; padding: 0; }
+  .fs-topbar .fs-pill span:not(.icon) { display: none; }
+  .mac-wave-page { padding: 14px; }
+  .mac-wave-actions { gap: 6px; }
 }
 .action-chip.on { color: var(--acid); }
 .saved-cd { width: var(--card-side); display: grid; gap: 6px; text-align: left; flex: none; }

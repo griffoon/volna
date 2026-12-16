@@ -1,4 +1,5 @@
 #if os(macOS)
+import AVFoundation
 import Foundation
 
 /// The public FckCensorData index maps Yandex track IDs to replacement audio URLs.
@@ -45,17 +46,16 @@ actor FckCensor {
             return StreamSource(url: url, codec: url.pathExtension, kbps: nil, isReplacement: true)
         }
 
-        // GitHub serves extensionless tracks as application/octet-stream. Give
-        // AVFoundation a local URL with the extension detected from the bytes.
-        let cache = FileManager.default.temporaryDirectory.appending(path: "fckcensor", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        let (file, response) = try await URLSession.shared.download(for: URLRequest(url: url, timeoutInterval: 15))
-        defer { try? FileManager.default.removeItem(at: file) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        // The index uses extensionless octet-stream URLs. Inspect only the signature,
+        // then let AVPlayer buffer and seek using the original HTTPS URL.
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue("bytes=0-11", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        defer { bytes.task.cancel() } // Some mirrors ignore Range and send the whole file.
+        guard let http = response as? HTTPURLResponse, [200, 206].contains(http.statusCode) else { return nil }
+        var header: [UInt8] = []
+        for try await byte in bytes.prefix(12) { header.append(byte) }
         try Task.checkCancellation()
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        let header = Array(try handle.read(upToCount: 12) ?? Data())
         let codec: String
         if header.starts(with: "ID3".utf8) ||
             (header.count >= 2 && header[0] == 0xff && header[1] & 0xe6 == 0xe2) {
@@ -67,9 +67,23 @@ actor FckCensor {
         } else {
             return nil
         }
-        let local = cache.appending(path: UUID().uuidString).appendingPathExtension(codec)
-        try FileManager.default.moveItem(at: file, to: local)
-        return StreamSource(url: local, codec: codec, kbps: nil, isReplacement: true)
+        return StreamSource(url: url, codec: codec, kbps: nil, isReplacement: true)
+    }
+}
+
+extension StreamSource {
+    func replacementItem() -> AVPlayerItem {
+        let mime: String
+        switch codec.lowercased() {
+        case "mp3": mime = "audio/mpeg"
+        case "flac": mime = "audio/flac"
+        case "m4a": mime = "audio/mp4"
+        default: return AVPlayerItem(url: url)
+        }
+        let asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: mime])
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 4
+        return item
     }
 }
 #endif

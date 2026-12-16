@@ -1,9 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// Full-window macOS visualizer & karaoke player: replaces `NavigationSplitView` cleanly
-/// (so the sidebar toolbar button disappears), adds full playback controls, readable glass
-/// surfaces over the Metal ASCII visualizer, and a toggleable side-by-side Lyrics mode.
+/// Full-window player. Keep voice controls accessible even for instrumental tracks.
 struct MacFullscreenPlayerView: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(Session.self) private var session
@@ -16,12 +14,32 @@ struct MacFullscreenPlayerView: View {
     @AppStorage("tunnelASCII") private var ascii = true
     @AppStorage(VisualizerEffect.storageKey) private var effectRaw = VisualizerEffect.smoke.rawValue
     @State private var showLyrics = false
+    @State private var keepLyricsSpace = false
     @State private var showVoice = false
     @State private var separator = VocalSeparator.shared
     @State private var scrubbing: Double?
     @State private var slideDir: CGFloat = 1
     @State private var dragX: CGFloat = 0
     @State private var dragY: CGFloat = 0
+
+    private var hasLyrics: Bool {
+        guard player.current != nil else { return false }
+        switch lyrics.lyrics {
+        case .synced(let lines): return lines.contains { !$0.isBreak }
+        case .plain(let text): return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        default: return false
+        }
+    }
+
+    // While fetching the next song, keep the previous layout until the result arrives.
+    private var split: Bool {
+        showLyrics && player.current != nil && (lyrics.lyrics == nil ? keepLyricsSpace : hasLyrics)
+    }
+
+    private var lyricsLabel: String {
+        guard showLyrics && !hasLyrics else { return "Текст" }
+        return lyrics.lyrics == nil ? "Загрузка…" : "Нет текста"
+    }
 
     var body: some View {
         ZStack {
@@ -41,7 +59,7 @@ struct MacFullscreenPlayerView: View {
 
             // Soft vignette so foreground text and controls stay legible without killing the visualizer
             RadialGradient(
-                colors: [.black.opacity(showLyrics ? 0.58 : 0.42), .black.opacity(0.68)],
+                colors: [.black.opacity(split ? 0.46 : 0.32), .black.opacity(0.68)],
                 center: .center,
                 startRadius: 100,
                 endRadius: 820
@@ -50,51 +68,43 @@ struct MacFullscreenPlayerView: View {
             .allowsHitTesting(false)
 
             VStack(spacing: 0) {
-                topBar
-                    .padding(.horizontal, 24)
+                GeometryReader { bar in
+                    topBar(compact: bar.size.width < 550)
+                }
+                .frame(height: 34)
+                    .padding(.horizontal, 16)
                     .padding(.top, 16)
 
-                Spacer(minLength: 16)
+                GeometryReader { proxy in
+                    let narrow = proxy.size.width < 920
+                    let portrait = proxy.size.width < 680
+                    let column: CGFloat = portrait ? min(380, max(0, proxy.size.width - 48)) : (split ? (narrow ? 282 : 332) : 380)
+                    let gap: CGFloat = narrow ? 24 : 52
+                    let side = max(140, min(column - 8, proxy.size.height - 264))
+                    HStack(spacing: gap) {
+                        playerColumn(coverSize: side, inlineLyrics: portrait && split)
+                            .frame(width: column)
 
-                if showLyrics {
-                    HStack(spacing: 44) {
-                        playerColumn(compact: true)
-                            .frame(width: 340)
-
-                        VStack(spacing: 0) {
+                        if split && !portrait {
                             LyricsView(lyrics: lyrics.lyrics, writers: lyrics.writers, source: lyrics.source)
-                                .padding(.horizontal, 28)
-                                .padding(.top, 20)
-                                .padding(.bottom, 12)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                            Divider().background(.white.opacity(0.08))
-
-                            vocalPanel
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 12)
+                                .padding(.horizontal, 8)
+                                .frame(maxWidth: 600, maxHeight: 620)
+                                .transition(.opacity)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.black.opacity(0.45), in: .rect(cornerRadius: 20))
-                        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.08), lineWidth: 1))
-                        .animation(.snappy(duration: 0.24), value: showVoice)
                     }
-                    .padding(.horizontal, 44)
-                    .padding(.vertical, 12)
-                    .frame(maxHeight: 580)
-                    .transition(.opacity)
-                } else {
-                    playerColumn(compact: false)
-                        .frame(width: 380)
-                        .transition(.opacity)
+                    .padding(.horizontal, narrow ? 24 : 44)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-
-                Spacer(minLength: 24)
+                .padding(.bottom, 28)
             }
             .offset(y: max(0, dragY))
             .opacity(1 - min(Double(max(0, dragY)) / 420.0, 0.55))
         }
-        .animation(.snappy(duration: 0.28), value: showLyrics)
+        .onChange(of: split) { _, visible in
+            keepLyricsSpace = visible
+            dragY = 0
+        }
+        .animation(.easeInOut(duration: 0.26), value: split)
         .background(
             MacInteractiveSwipeRegion(
                 onDeltaX: { dx in dragX = max(-160, min(160, dx)) },
@@ -117,10 +127,10 @@ struct MacFullscreenPlayerView: View {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { dragX = 0 }
                     }
                 },
-                onDeltaY: showLyrics ? nil : { dy in
+                onDeltaY: split ? nil : { dy in
                     if dy > 0 { dragY = dy }
                 },
-                onEndY: showLyrics ? nil : { total in
+                onEndY: split ? nil : { total in
                     if total > 95 {
                         Haptics.tap()
                         close()
@@ -135,26 +145,22 @@ struct MacFullscreenPlayerView: View {
 
     // MARK: Top Bar (Clock + Visualizer picker + Round Close button)
 
-    private var topBar: some View {
-        HStack(spacing: 12) {
-            // Subtle readable clock pill (shifted right of traffic lights)
-            TimelineView(.everyMinute) { context in
-                HStack(spacing: 8) {
-                    Text(context.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
-                        .font(Brand.mono(13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .monospacedDigit()
-                    Text(context.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "ru_RU"))).lowercased())
-                        .font(Brand.mono(11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
+    private func topBar(compact: Bool) -> some View {
+        HStack(spacing: compact ? 8 : 12) {
+            if !compact {
+                TimelineView(.everyMinute) { context in
+                    HStack(spacing: 8) {
+                        Text(context.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
+                            .font(Brand.mono(13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                        Text(context.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "ru_RU"))).lowercased())
+                            .font(Brand.mono(11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                    .frame(height: 34)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(.black.opacity(0.6), in: .capsule)
-                .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
             }
-            .padding(.leading, 64)
-
             Spacer()
 
             // Visualizer effect menu
@@ -176,36 +182,47 @@ struct MacFullscreenPlayerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 12, weight: .semibold))
-                    Text((VisualizerEffect(rawValue: effectRaw) ?? .relief).title.lowercased())
-                        .font(Brand.mono(11, weight: .semibold))
+                    Text((VisualizerEffect(rawValue: effectRaw) ?? .smoke).title)
+                        .font(Brand.mono(12, weight: .semibold))
                 }
                 .foregroundStyle(.white.opacity(0.88))
                 .padding(.horizontal, 12)
                 .frame(height: 34)
-                .background(.black.opacity(0.6), in: .capsule)
-                .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+                .background(.white.opacity(0.08), in: .capsule)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
 
-            // Lyrics toggle button
+            Button { showVoice.toggle() } label: {
+                Image(systemName: separator.isActive ? "mic.slash.fill" : "music.mic")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(separator.isActive ? Brand.acid : .white)
+                    .frame(width: 34, height: 34)
+                    .background(.white.opacity(0.09), in: .circle)
+            }
+            .buttonStyle(.plain)
+            .help("Отделение голоса")
+            .accessibilityLabel("Отделение голоса")
+            .popover(isPresented: $showVoice, arrowEdge: .bottom) { vocalPanel }
+
+            // Keep the preference for the next track even if this song has no lyrics.
             Button {
-                withAnimation(.snappy) { showLyrics.toggle() }
+                showLyrics.toggle()
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "quote.bubble")
                         .font(.system(size: 12, weight: .semibold))
-                    Text("текст")
-                        .font(Brand.mono(11, weight: .semibold))
+                    Text(lyricsLabel)
+                        .font(Brand.mono(12, weight: .semibold))
                 }
-                .foregroundStyle(showLyrics ? .black : .white.opacity(0.9))
+                .foregroundStyle(split ? .black : .white.opacity(0.9))
                 .padding(.horizontal, 12)
                 .frame(height: 34)
-                .background(showLyrics ? Brand.acid : .black.opacity(0.6), in: .capsule)
-                .overlay(Capsule().stroke(showLyrics ? .clear : .white.opacity(0.14), lineWidth: 1))
+                .background(split ? Brand.acid : .white.opacity(0.09), in: .capsule)
             }
             .buttonStyle(.plain)
-            .help("Показать / скрыть текст песни")
+            .disabled(player.current == nil)
+            .help(showLyrics ? "Выключить показ текста" : "Показать текст песни")
 
             // Round close button
             Button(action: close) {
@@ -213,8 +230,7 @@ struct MacFullscreenPlayerView: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
-                    .background(.black.opacity(0.65), in: .circle)
-                    .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 1))
+                    .background(.white.opacity(0.09), in: .circle)
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.escape, modifiers: [])
@@ -224,25 +240,32 @@ struct MacFullscreenPlayerView: View {
 
     // MARK: Center Player Column (clean, borderless, balanced proportions)
 
-    private func playerColumn(compact: Bool) -> some View {
-        let coverSize: CGFloat = compact ? 260 : 300
-        return VStack(spacing: compact ? 20 : 24) {
-            // Cover art floating cleanly over the visualizer with live finger tracking + directional slide
-            ZStack {
-                CoverImage(uri: player.current?.cover, size: 600, corner: 18)
-                    .frame(width: coverSize, height: coverSize)
-                    .shadow(color: .black.opacity(0.65), radius: 32, y: 16)
-                    .offset(x: dragX * 0.75)
-                    .rotationEffect(.degrees(Double(dragX) * 0.03))
-                    .id(player.current?.id.value ?? "none")
-                    .transition(.asymmetric(
-                        insertion: .move(edge: slideDir >= 0 ? .trailing : .leading).combined(with: .opacity),
-                        removal: .move(edge: slideDir >= 0 ? .leading : .trailing).combined(with: .opacity)
-                    ))
+    private func playerColumn(coverSize: CGFloat, inlineLyrics: Bool) -> some View {
+        VStack(spacing: 16) {
+            if inlineLyrics {
+                LyricsView(lyrics: lyrics.lyrics, writers: lyrics.writers, source: lyrics.source)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 12)
+                    .transition(.opacity)
+            } else {
+                // Cover art floating cleanly over the visualizer with live finger tracking + directional slide
+                ZStack {
+                    CoverImage(uri: player.current?.cover, size: 600, corner: 18)
+                        .frame(width: coverSize, height: coverSize)
+                        .offset(x: dragX * 0.75)
+                        .rotationEffect(.degrees(Double(dragX) * 0.03))
+                        .id(player.current?.id.value ?? "none")
+                        .transition(.asymmetric(
+                            insertion: .move(edge: slideDir >= 0 ? .trailing : .leading).combined(with: .opacity),
+                            removal: .move(edge: slideDir >= 0 ? .leading : .trailing).combined(with: .opacity)
+                        ))
+                }
+                .frame(width: coverSize, height: coverSize)
+                .clipShape(.rect(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.1)))
+                .shadow(color: .black.opacity(0.36), radius: 24, y: 12)
+                .animation(.spring(response: 0.38, dampingFraction: 0.84), value: player.current?.id)
             }
-            .frame(width: coverSize, height: coverSize)
-            .clipped()
-            .animation(.spring(response: 0.38, dampingFraction: 0.84), value: player.current?.id)
 
             // Track title & Artist — clickable to open album / artist!
             VStack(spacing: 4) {
@@ -250,13 +273,15 @@ struct MacFullscreenPlayerView: View {
                     if let album = player.current?.albums?.first { openAlbum(album) }
                 } label: {
                     Text(player.current?.fullTitle ?? "Ничего не играет")
-                        .font(.system(size: compact ? 20 : 24, weight: .bold))
+                        .font(.system(size: split ? 21 : 24, weight: .bold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .shadow(color: .black.opacity(0.6), radius: 10)
                 }
                 .buttonStyle(.plain)
+                .help(player.current?.fullTitle ?? "")
 
                 Button {
                     if let artist = player.current?.artists.first {
@@ -264,13 +289,15 @@ struct MacFullscreenPlayerView: View {
                     }
                 } label: {
                     Text(player.current?.artistLine ?? "Волна")
-                        .font(.system(size: compact ? 14 : 15, weight: .medium))
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.white.opacity(0.68))
                         .multilineTextAlignment(.center)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .shadow(color: .black.opacity(0.6), radius: 8)
                 }
                 .buttonStyle(.plain)
+                .help(player.current?.artistLine ?? "")
             }
             .frame(maxWidth: .infinity)
 
@@ -290,6 +317,7 @@ struct MacFullscreenPlayerView: View {
                     }
                 )
                 .tint(Brand.acid)
+                .controlSize(.small)
                 .disabled(player.duration <= 0)
 
                 HStack {
@@ -313,7 +341,7 @@ struct MacFullscreenPlayerView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.75))
                             .frame(width: 40, height: 40)
-                            .background(.white.opacity(0.08), in: .circle)
+                            .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
                     .help("Не рекомендовать")
@@ -328,7 +356,7 @@ struct MacFullscreenPlayerView: View {
                     TransportGlyph.icon(.previous, height: 18)
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
-                        .background(.white.opacity(0.09), in: .circle)
+                        .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
                 .disabled(player.current == nil)
@@ -347,7 +375,7 @@ struct MacFullscreenPlayerView: View {
                                 .foregroundStyle(.black)
                         }
                     }
-                    .shadow(color: Brand.acid.opacity(0.35), radius: 16)
+                    .shadow(color: Brand.acid.opacity(0.20), radius: 12)
                 }
                 .buttonStyle(.plain)
 
@@ -360,7 +388,7 @@ struct MacFullscreenPlayerView: View {
                     TransportGlyph.icon(.next, height: 18)
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
-                        .background(.white.opacity(0.09), in: .circle)
+                        .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
                 .disabled(player.current == nil)
@@ -376,7 +404,7 @@ struct MacFullscreenPlayerView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(liked ? Brand.acid : .white.opacity(0.75))
                             .frame(width: 40, height: 40)
-                            .background(.white.opacity(0.08), in: .circle)
+                            .contentShape(.circle)
                     }
                     .buttonStyle(.plain)
                     .help(liked ? "Убрать из любимых" : "Нравится")
@@ -426,105 +454,22 @@ struct MacFullscreenPlayerView: View {
         }
     }
 
-    // MARK: Vocal Separation Panel (inside Lyrics card)
-
     private var vocalPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                if showVoice {
-                    HStack(spacing: 6) {
-                        Image(systemName: separator.isActive ? "music.mic.circle.fill" : "music.mic")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(separator.isActive ? Brand.acid : .white.opacity(0.8))
-                        Text("Отделение голоса")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
-                    }
-
-                    Spacer()
-
-                    if separator.isActive {
-                        Button {
-                            withAnimation(.snappy(duration: 0.22)) {
-                                separator.level = 1
-                                showVoice = false
-                            }
-                            Haptics.tap()
-                        } label: {
-                            Text("вернуть голос")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.8))
-                                .padding(.horizontal, 10)
-                                .frame(height: 26)
-                                .background(.white.opacity(0.08), in: .capsule)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Button {
-                        withAnimation(.snappy(duration: 0.22)) { showVoice = false }
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .frame(width: 26, height: 26)
-                            .background(.white.opacity(0.08), in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Свернуть панель голоса")
-                } else {
-                    if separator.isActive {
-                        Text(compactVocalStatus)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Brand.acid.opacity(0.85))
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        withAnimation(.snappy(duration: 0.24)) {
-                            if !separator.isActive {
-                                separator.level = 0
-                            }
-                            showVoice = true
-                        }
-                        Haptics.tap()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: separator.isActive ? "music.mic.circle.fill" : "music.mic")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text(separator.isActive
-                                 ? "голос \(Int((separator.level * 100).rounded()))%"
-                                 : "отделить голос")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(separator.isActive ? .black : .white.opacity(0.9))
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(separator.isActive ? Brand.acid : .white.opacity(0.1), in: .capsule)
-                        .overlay(Capsule().stroke(separator.isActive ? .clear : .white.opacity(0.14), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Убрать или отрегулировать громкость вокала (караоке)")
+        VStack(spacing: 14) {
+            HStack {
+                Text("Отделение голоса").font(.headline)
+                Spacer()
+                Button(separator.isActive ? "Вернуть голос" : "Отделить голос") {
+                    separator.level = separator.isActive ? 1 : 0
+                    Haptics.tap()
                 }
+                .controlSize(.small)
             }
-
-            if showVoice {
-                VocalSlider()
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
+            VocalSlider()
         }
-    }
-
-    private var compactVocalStatus: String {
-        switch separator.phase {
-        case .idle: "караоке активно"
-        case .preparing: "загружаю модель…"
-        case .working(let p): "отделяю голос… \(Int(p * 100))%"
-        case .ready: "голос отделён"
-        case .failed(let msg): "ошибка: \(msg)"
-        }
+        .padding(16)
+        .frame(width: 356)
+        .preferredColorScheme(.dark)
     }
 
     private func formatTime(_ seconds: Double) -> String {

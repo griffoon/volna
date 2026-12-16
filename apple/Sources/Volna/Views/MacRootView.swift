@@ -69,7 +69,8 @@ struct MacRootView: View {
     private static let sidebarSpacing: CGFloat = 10
     private static let sidebarDelta: CGFloat = sidebarWidth + sidebarSpacing
 
-    private var minFullWidth: CGFloat { showSidebar ? 960 : 726 }
+    private let minFullWidth: CGFloat = 360
+    @State private var drawerOpen = false
 
     var body: some View {
         ZStack {
@@ -81,7 +82,10 @@ struct MacRootView: View {
                 .frame(minWidth: 220, maxWidth: .infinity, minHeight: 220, maxHeight: .infinity)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                fullWindowBody
+                GeometryReader { proxy in
+                    fullWindowBody(width: proxy.size.width)
+                }
+                .ignoresSafeArea(.container, edges: .top)
                     .frame(minWidth: minFullWidth, minHeight: 620)
                     .opacity(showIdle ? 0 : 1)
                     .scaleEffect(showIdle ? 0.97 : 1)
@@ -224,53 +228,46 @@ struct MacRootView: View {
         }
     }
 
-    private func toggleSidebar() {
-        let next = !showSidebar
-        let window = hostWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
-        let newMinWidth: CGFloat = next ? 960 : 726
-
-        if let window {
-            let isNativeFS = window.styleMask.contains(.fullScreen)
-            if !next {
-                window.minSize = NSSize(width: newMinWidth, height: 620)
-            }
-            withAnimation(.easeInOut(duration: 0.22)) {
-                showSidebar = next
-            }
-            if !isNativeFS {
-                var frame = window.frame
-                let delta = Self.sidebarDelta
-                if next {
-                    frame.size.width += delta
-                    if let screen = window.screen ?? NSScreen.main {
-                        let visible = screen.visibleFrame
-                        if frame.size.width > visible.width {
-                            frame.size.width = visible.width
-                        }
-                        if frame.maxX > visible.maxX {
-                            frame.origin.x = max(visible.minX, visible.maxX - frame.size.width)
-                        }
-                    }
-                } else {
-                    frame.size.width = max(newMinWidth, frame.size.width - delta)
-                }
-                window.setFrame(frame, display: true, animate: true)
-            }
-            if next {
-                window.minSize = NSSize(width: newMinWidth, height: 620)
-            }
-        } else {
-            withAnimation(.easeInOut(duration: 0.22)) {
-                showSidebar = next
-            }
-        }
+    private var sidebarPanel: some View {
+        sidebar
+            .frame(width: Self.sidebarWidth)
+            .background(Color(white: 0.065), in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
+            .clipShape(.rect(cornerRadius: 14))
+            .transition(.move(edge: .leading).combined(with: .opacity))
     }
 
-    private var fullWindowBody: some View {
-        VStack(spacing: 8) {
+    private func inspectorPanel(_ tab: MacInspectorTab) -> some View {
+        MacInspectorPanel(tab: Binding(
+            get: { tab },
+            set: { inspector = $0 }
+        ), lyrics: lyrics, close: {
+            withAnimation(.snappy) { inspector = nil }
+        })
+        .frame(width: 300)
+        .background(Color(white: 0.065), in: .rect(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
+        .clipShape(.rect(cornerRadius: 14))
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+
+    private func fullWindowBody(width: CGFloat) -> some View {
+        let overlaySidebar = width < 960
+        let sidebarVisible = overlaySidebar ? drawerOpen : showSidebar
+        let overlayInspector = width - (sidebarVisible && !overlaySidebar ? Self.sidebarDelta : 0) < 726
+        return VStack(spacing: 8) {
             // Slim native titlebar drag + sidebar toggle + double-click-to-zoom strip (sits flush with traffic lights)
             HStack(spacing: 8) {
-                Button(action: toggleSidebar) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if overlaySidebar {
+                            drawerOpen.toggle()
+                            if drawerOpen { inspector = nil }
+                        } else {
+                            showSidebar.toggle()
+                        }
+                    }
+                } label: {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(.white.opacity(sidebarBtnHover ? 0.9 : 0.58))
@@ -281,8 +278,8 @@ struct MacRootView: View {
                 .buttonStyle(.plain)
                 .onHover { hovering in sidebarBtnHover = hovering }
                 .keyboardShortcut("s", modifiers: [.command, .control])
-                .help(showSidebar ? "Скрыть сайдбар (⌃⌘S)" : "Показать сайдбар (⌃⌘S)")
-                .accessibilityLabel(showSidebar ? "Скрыть боковую панель" : "Показать боковую панель")
+                .help(sidebarVisible ? "Скрыть сайдбар (⌃⌘S)" : "Показать сайдбар (⌃⌘S)")
+                .accessibilityLabel(sidebarVisible ? "Скрыть боковую панель" : "Показать боковую панель")
                 .padding(.leading, sidebarButtonCenter.x - 12 - 14)
 
                 Spacer(minLength: 0)
@@ -294,14 +291,7 @@ struct MacRootView: View {
             }
 
             HStack(spacing: Self.sidebarSpacing) {
-                if showSidebar {
-                    sidebar
-                        .frame(width: Self.sidebarWidth)
-                        .background(Color(white: 0.065), in: .rect(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
-                        .clipShape(.rect(cornerRadius: 14))
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                }
+                if !overlaySidebar && showSidebar { sidebarPanel }
 
                 GeometryReader { geo in
                     let width = max(geo.size.width, 1)
@@ -340,23 +330,26 @@ struct MacRootView: View {
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
                 .clipShape(.rect(cornerRadius: 14))
 
-                if let tab = inspector {
-                    MacInspectorPanel(tab: Binding(
-                        get: { tab },
-                        set: { inspector = $0 }
-                    ), lyrics: lyrics, close: {
-                        withAnimation(.snappy) { inspector = nil }
-                    })
-                    .frame(width: 300)
-                    .background(Color(white: 0.065), in: .rect(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
-                    .clipShape(.rect(cornerRadius: 14))
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+                if !overlayInspector, let tab = inspector { inspectorPanel(tab) }
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .trailing) {
+                if overlayInspector, let tab = inspector {
+                    Color.black.opacity(0.5).onTapGesture { inspector = nil }
+                    inspectorPanel(tab)
+                }
+            }
+            .overlay(alignment: .leading) {
+                if overlaySidebar && drawerOpen {
+                    Color.black.opacity(0.5).onTapGesture { drawerOpen = false }
+                    sidebarPanel
+                }
+            }
+            .onChange(of: overlaySidebar) { _, _ in drawerOpen = false }
+            .onChange(of: inspector) { _, tab in if tab != nil { drawerOpen = false } }
 
             MacPlayerDock(
+                compact: width < 790,
                 inspector: $inspector,
                 openMiniPlayer: { toggleMiniPlayer(true) },
                 openFullscreen: { withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) { showIdle = true } },
@@ -462,6 +455,7 @@ struct MacRootView: View {
             Task { await loadPlaylists() }
         }
         .onChange(of: section) { _, _ in
+            drawerOpen = false
             resetBackSwipe()
             path.removeAll()
         }
@@ -518,7 +512,7 @@ struct MacRootView: View {
                         ForEach(playlists) { playlist in
                             let selected = section == .playlist(playlist)
                             Button {
-                                withAnimation(.snappy(duration: 0.22)) { section = .playlist(playlist) }
+                                withAnimation(.snappy(duration: 0.22)) { drawerOpen = false; section = .playlist(playlist) }
                             } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "music.note.list")
@@ -607,7 +601,7 @@ struct MacRootView: View {
     private func sidebarItem(_ title: String, symbol: String, shortcut: String? = nil, badge: String? = nil, value: MacSection) -> some View {
         let selected = section == value
         return Button {
-            withAnimation(.snappy(duration: 0.22)) { section = value }
+            withAnimation(.snappy(duration: 0.22)) { drawerOpen = false; section = value }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
@@ -805,6 +799,7 @@ struct MacRootView: View {
 // MARK: - Persistent Bottom Player Dock
 
 struct MacPlayerDock: View {
+    let compact: Bool
     @Environment(PlayerEngine.self) private var player
     @Environment(Session.self) private var session
     @Binding var inspector: MacInspectorTab?
@@ -824,221 +819,253 @@ struct MacPlayerDock: View {
         return min(max(t / player.duration, 0), 1)
     }
 
-    var body: some View {
-        HStack(spacing: 16) {
-                // Left: Cover + Track/Artist + Like & Dislike
-                HStack(spacing: 12) {
-                    Button(action: openFullscreen) {
-                        CoverImage(uri: player.current?.cover, size: 120, corner: 10)
-                            .frame(width: 48, height: 48)
-                            .overlay {
-                                if coverHovered && player.current != nil {
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(.black.opacity(0.55))
-                                        .overlay {
-                                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                                .font(.system(size: 14, weight: .bold))
-                                                .foregroundStyle(.white)
-                                        }
-                                        .transition(.opacity)
+    private var metadata: some View {
+        // Left: Cover + Track/Artist + Like & Dislike
+        HStack(spacing: compact ? 8 : 12) {
+            Button(action: openFullscreen) {
+                CoverImage(uri: player.current?.cover, size: 120, corner: 10)
+                    .frame(width: 48, height: 48)
+                    .overlay {
+                        if coverHovered && player.current != nil {
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(.black.opacity(0.55))
+                                .overlay {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
                                 }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { hovering in withAnimation(.easeOut(duration: 0.14)) { coverHovered = hovering } }
-                    .help("Полноэкранный плеер")
-                    .disabled(player.current == nil)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let track = player.current {
-                            Button {
-                                if let album = track.albums?.first { openAlbum(album) }
-                            } label: {
-                                Text(track.fullTitle)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                            }
-                            .buttonStyle(.plain)
-
-                            HStack(spacing: 5) {
-                                Button {
-                                    if let artist = track.artists.first {
-                                        openArtist(artist.id.value, artist.name)
-                                    }
-                                } label: {
-                                    Text(track.artistLine)
-                                        .font(Brand.mono(11))
-                                        .foregroundStyle(.white.opacity(0.55))
-                                        .lineLimit(1)
-                                }
-                                .buttonStyle(.plain)
-
-                                if player.stream?.isReplacement == true, !player.isLoading {
-                                    Image(systemName: "lock.open.fill")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(Brand.acid)
-                                        .fixedSize()
-                                        .help("FckCensor · версия без цензуры")
-                                        .accessibilityLabel("FckCensor, версия без цензуры")
-                                }
-                            }
-                        } else {
-                            Text("Волна")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.6))
-                            Text("нажми play для старта")
-                                .font(Brand.mono(11))
-                                .foregroundStyle(.white.opacity(0.35))
+                                .transition(.opacity)
                         }
                     }
-                    .layoutPriority(-1)
-
-                    if let track = player.current {
-                        let liked = session.isLiked(track)
-                        HStack(spacing: 4) {
-                            Button {
-                                Task { await session.toggleLike(track) }
-                            } label: {
-                                Image(systemName: liked ? "heart.fill" : "heart")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(liked ? Brand.acid : .white.opacity(0.7))
-                                    .frame(width: 30, height: 30)
-                                    .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .help(liked ? "Убрать из любимых (⌘⇧L)" : "Нравится (⌘⇧L)")
-
-                            Button {
-                                Haptics.slam()
-                                Task { await session.dislike(track) }
-                            } label: {
-                                Image(systemName: "hand.thumbsdown")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .frame(width: 30, height: 30)
-                                    .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Не рекомендовать (⌘⇧D)")
-
-                            MacTrackShareMenu(track: track, size: 30, iconSize: 14, circleBackground: false)
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                // Center: Clean transport + subtle time readout
-                VStack(spacing: 3) {
-                    HStack(spacing: 18) {
-                        Button { player.toggleShuffle() } label: {
-                            Image(systemName: "shuffle")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(player.isShuffled ? Brand.acid : .white.opacity(0.5))
-                        }
-                        .buttonStyle(.plain)
-                        .opacity(player.isWave ? 0.25 : 1)
-                        .disabled(player.isWave)
-                        .help("Перемешать")
-
-                        Button { player.previous() } label: {
-                            TransportGlyph.icon(.previous, height: 14)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .frame(width: 28, height: 28)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(player.current == nil)
-                        .help("Предыдущий трек (⌘←)")
-
-                        Button {
-                            if player.current == nil { player.startWave() } else { player.togglePlay() }
-                        } label: {
-                            ZStack {
-                                Circle().fill(Brand.acid).frame(width: 38, height: 38)
-                                if player.isLoading {
-                                    ProgressView().controlSize(.small).tint(.black)
-                                } else {
-                                    TransportGlyph.icon(player.isPlaying ? .pause : .play, height: 15)
-                                        .foregroundStyle(.black)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .help("Играть / Пауза (⌘P)")
-
-                        Button { player.next() } label: {
-                            TransportGlyph.icon(.next, height: 14)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .frame(width: 28, height: 28)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(player.current == nil)
-                        .help("Следующий трек (⌘→)")
-
-                        Button { player.cycleRepeat() } label: {
-                            Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.5) : Brand.acid)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Повтор")
-                    }
-                }
-                .frame(width: 210)
-
-                // Right: Inspector buttons + Volume + Mini-Player + Fullscreen
-                HStack(spacing: 4) {
-                    ForEach(MacInspectorTab.allCases) { tab in
-                        Button {
-                            withAnimation(.snappy) {
-                                inspector = (inspector == tab) ? nil : tab
-                            }
-                        } label: {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(inspector == tab ? Brand.acid : .white.opacity(0.65))
-                                .frame(width: 30, height: 30)
-                                .background(inspector == tab ? Brand.acid.opacity(0.14) : .clear, in: .rect(cornerRadius: 6))
-                        }
-                        .buttonStyle(.plain)
-                        .help(tab.rawValue)
-                    }
-
-                    HStack(spacing: 6) {
-                        Button {
-                            player.setVolume(player.volume > 0.01 ? 0 : 0.8)
-                        } label: {
-                            Image(systemName: volumeIcon)
-                                .font(.system(size: 13))
-                                .foregroundStyle(.white.opacity(0.65))
-                                .frame(width: 20)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Громкость (⌘↑ / ⌘↓)")
-
-                        SystemVolumeSlider()
-                            .controlSize(.mini)
-                            .frame(width: 82)
-                    }
-
-                    Button(action: openMiniPlayer) {
-                        Image(systemName: "pip.enter")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Мини-плеер (⌘⇧M)")
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(.horizontal, 16)
+            .buttonStyle(.plain)
+            .onHover { hovering in withAnimation(.easeOut(duration: 0.14)) { coverHovered = hovering } }
+            .help("Полноэкранный плеер")
+            .disabled(player.current == nil)
+
+            VStack(alignment: .leading, spacing: 2) {
+                if let track = player.current {
+                    Button {
+                        if let album = track.albums?.first { openAlbum(album) }
+                    } label: {
+                        Text(track.fullTitle)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+
+                    HStack(spacing: 5) {
+                        Button {
+                            if let artist = track.artists.first {
+                                openArtist(artist.id.value, artist.name)
+                            }
+                        } label: {
+                            Text(track.artistLine)
+                                .font(Brand.mono(11))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+
+                        if player.stream?.isReplacement == true, !player.isLoading {
+                            Image(systemName: "lock.open.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Brand.acid)
+                                .fixedSize()
+                                .help("FckCensor · версия без цензуры")
+                                .accessibilityLabel("FckCensor, версия без цензуры")
+                        }
+                    }
+                } else {
+                    Text("Волна")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                    Text("нажми play для старта")
+                        .font(Brand.mono(11))
+                        .foregroundStyle(.white.opacity(0.35))
+                }
+            }
+            .layoutPriority(-1)
+
+            if !compact, let track = player.current {
+                let liked = session.isLiked(track)
+                HStack(spacing: 4) {
+                    Button {
+                        Task { await session.toggleLike(track) }
+                    } label: {
+                        Image(systemName: liked ? "heart.fill" : "heart")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(liked ? Brand.acid : .white.opacity(0.7))
+                            .frame(width: 30, height: 30)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .help(liked ? "Убрать из любимых (⌘⇧L)" : "Нравится (⌘⇧L)")
+
+                    Button {
+                        Haptics.slam()
+                        Task { await session.dislike(track) }
+                    } label: {
+                        Image(systemName: "hand.thumbsdown")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .frame(width: 30, height: 30)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Не рекомендовать (⌘⇧D)")
+
+                    MacTrackShareMenu(track: track, size: 30, iconSize: 14, circleBackground: false)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var shuffleButton: some View {
+        Button { player.toggleShuffle() } label: {
+            Image(systemName: "shuffle")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(player.isShuffled ? Brand.acid : .white.opacity(0.5))
+        }
+        .buttonStyle(.plain)
+        .opacity(player.isWave ? 0.25 : 1)
+        .disabled(player.isWave)
+        .help("Перемешать")
+    }
+
+    private var repeatButton: some View {
+        Button { player.cycleRepeat() } label: {
+            Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.5) : Brand.acid)
+        }
+        .buttonStyle(.plain)
+        .help("Повтор")
+    }
+
+    private var transport: some View {
+        // Center: Clean transport + subtle time readout
+        VStack(spacing: 3) {
+            HStack(spacing: compact ? 6 : 18) {
+                if !compact { shuffleButton }
+
+                Button { player.previous() } label: {
+                    TransportGlyph.icon(.previous, height: 14)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(player.current == nil)
+                .help("Предыдущий трек (⌘←)")
+
+                Button {
+                    if player.current == nil { player.startWave() } else { player.togglePlay() }
+                } label: {
+                    ZStack {
+                        Circle().fill(Brand.acid).frame(width: 38, height: 38)
+                        if player.isLoading {
+                            ProgressView().controlSize(.small).tint(.black)
+                        } else {
+                            TransportGlyph.icon(player.isPlaying ? .pause : .play, height: 15)
+                                .foregroundStyle(.black)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Играть / Пауза (⌘P)")
+
+                Button { player.next() } label: {
+                    TransportGlyph.icon(.next, height: 14)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(player.current == nil)
+                .help("Следующий трек (⌘→)")
+
+                if !compact { repeatButton }
+            }
+        }
+        .frame(width: compact ? 106 : 210)
+    }
+
+    private var utilities: some View {
+        // Right: Inspector buttons + Volume + Mini-Player + Fullscreen
+        HStack(spacing: 4) {
+            if compact { shuffleButton }
+            ForEach(MacInspectorTab.allCases) { tab in
+                Button {
+                    withAnimation(.snappy) {
+                        inspector = (inspector == tab) ? nil : tab
+                    }
+                } label: {
+                    Image(systemName: tab.symbol)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(inspector == tab ? Brand.acid : .white.opacity(0.65))
+                        .frame(width: 30, height: 30)
+                        .background(inspector == tab ? Brand.acid.opacity(0.14) : .clear, in: .rect(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .help(tab.rawValue)
+            }
+
+            HStack(spacing: 6) {
+                Button {
+                    player.setVolume(player.volume > 0.01 ? 0 : 0.8)
+                } label: {
+                    Image(systemName: volumeIcon)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .frame(width: 20)
+                }
+                .buttonStyle(.plain)
+                .help("Громкость (⌘↑ / ⌘↓)")
+
+                SystemVolumeSlider()
+                    .controlSize(.mini)
+                    .frame(width: compact ? 62 : 82)
+            }
+
+            if compact { repeatButton }
+            Button(action: openMiniPlayer) {
+                Image(systemName: "pip.enter")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help("Мини-плеер (⌘⇧M)")
+        }
+        .frame(maxWidth: .infinity, alignment: compact ? .center : .trailing)
+    }
+
+    var body: some View {
+        Group {
+            if compact {
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        metadata
+                        transport
+                    }
+                    utilities
+                }
+            } else {
+                HStack(spacing: 16) {
+                    metadata
+                    transport
+                    utilities
+                }
+            }
+        }
+            .padding(.horizontal, compact ? 10 : 16)
             .padding(.top, 4)
-            .frame(height: 68)
+            .frame(height: compact ? 106 : 68)
             .background(Color(white: 0.075), in: .rect(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.07), lineWidth: 1))
             .overlay(alignment: .top) {

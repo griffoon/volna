@@ -14,6 +14,7 @@ mod lyrics;
 mod media;
 mod models;
 mod player;
+mod progressive;
 mod reverb;
 mod stream;
 mod tray;
@@ -78,6 +79,9 @@ async fn play_track(app: AppHandle, track_id: String, quality: String, fade_seco
     let ticket = {
         let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
         ids.0 += 1;
+        if fade_seconds.unwrap_or_default() <= 0.0 {
+            app.state::<Player>().stop()?;
+        }
         ids.0
     };
     let ready = {
@@ -143,6 +147,17 @@ async fn report_listen(
         position,
     };
     api::play_audio(&token, &uid, &listen).await
+}
+
+/// Invalidate an outstanding track request before waiting for a new wave.
+#[tauri::command]
+fn cancel_playback(app: AppHandle) -> Result<(), String> {
+    let requests = app.state::<PlaybackRequests>();
+    let mut ids = requests.0.lock().unwrap_or_else(|p| p.into_inner());
+    ids.0 += 1;
+    ids.1 += 1;
+    *lock_preloaded(&app) = None;
+    app.state::<Player>().stop()
 }
 
 #[tauri::command]
@@ -267,6 +282,7 @@ fn main() {
             logout,
             play_track,
             preload_track,
+            cancel_playback,
             set_playing,
             set_volume,
             set_normalization_gain,

@@ -12,7 +12,7 @@
         "title": "Волна",
         "width": 1180,
         "height": 760,
-        "minWidth": 726,
+        "minWidth": 360,
         "minHeight": 600,
         "decorations": true,
         "transparent": true,

@@ -169,9 +169,10 @@ final class PlayerEngine {
     private func observeSystemPauses() {
         for player in players {
             observers.append(player.observe(\.currentItem?.status) { [weak self, weak player] observed, _ in
-                let failed = observed.currentItem?.status == .failed
+                let item = observed.currentItem
                 Task { @MainActor in
-                    guard failed, let self, let player, player === self.activePlayer else { return }
+                    guard let item, item.status == .failed, let self, let player,
+                          player === self.activePlayer, player.currentItem === item else { return }
                     self.recoverFromItemFailure()
                 }
             })
@@ -179,7 +180,8 @@ final class PlayerEngine {
                 let status = observed.timeControlStatus
                 Task { @MainActor in
                     guard let self, let player, player === self.activePlayer,
-                          !self.isLoading, !self.isCrossfading, player.currentItem != nil else { return }
+                          !self.isLoading, !self.isCrossfading, player.currentItem != nil,
+                          player.timeControlStatus == status else { return }
                     let nearEnd = self.duration > 0 && self.elapsed > self.duration - 0.6
                     if status == .paused, self.isPlaying, !nearEnd {
                         self.isPlaying = false
@@ -303,8 +305,7 @@ final class PlayerEngine {
         queue = []
         index = 0
         invalidatePreload()
-        activePlayer.pause()
-        isLoading = true
+        beginLoading()
         Task {
             do {
                 let tracks = try await session.start()
@@ -312,6 +313,7 @@ final class PlayerEngine {
                 queue = tracks
                 loadCurrent()
             } catch {
+                guard wave === session else { return }
                 isLoading = false
                 errorMessage = error.localizedDescription
             }
@@ -382,7 +384,7 @@ final class PlayerEngine {
     // MARK: Transport
 
     func togglePlay() {
-        guard current != nil else { return }
+        guard !isLoading, current != nil else { return }
         if restoredPending {
             restoredPending = false
             return loadCurrent(resumeAt: elapsed, freshListen: true)
@@ -437,6 +439,7 @@ final class PlayerEngine {
     }
 
     func seek(to seconds: Double) {
+        guard !isLoading else { return }
         activePlayer.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
         elapsed = seconds
         updateNowPlaying()
@@ -585,6 +588,21 @@ final class PlayerEngine {
 
     // MARK: Loading
 
+    /// Detach both sides of a cancelled fade before waiting for a new source.
+    private func beginLoading() {
+        loadTask?.cancel()
+        fadeTask?.cancel()
+        isCrossfading = false
+        isLoading = true
+        isPlaying = false
+        stream = nil
+        invalidatePreload()
+        for player in players {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
+    }
+
     private func loadCurrent(resumeAt resume: Double? = nil, freshListen: Bool = false) {
         guard let track = current else { return }
         #if os(macOS)
@@ -592,14 +610,11 @@ final class PlayerEngine {
         #endif
         restoredPending = false
         if resume == nil { retriedTrackID = nil }
-        loadTask?.cancel()
-        fadeTask?.cancel()
-        isCrossfading = false
         elapsed = resume ?? 0
         duration = Double(track.durationMs ?? 0) / 1000
-        updateNowPlaying()
 
         if resume == nil, let ready = preloaded, ready.trackID == track.id, standbyPlayer.currentItem === ready.item {
+            loadTask?.cancel()
             preloaded = nil
             stream = ready.source
             let old = activePlayer
@@ -610,19 +625,20 @@ final class PlayerEngine {
             return
         }
 
-        isLoading = true
+        beginLoading()
+        updateNowPlaying()
+        guard let client else { isLoading = false; return }
         let quality = Preferences.quality
         loadTask = Task {
-            guard let client else { return }
             do {
                 let source = try await StreamResolver(client: client).stream(
                     for: track.id.value, quality: quality, allowReplacement: retriedTrackID != track.id
                 )
                 guard !Task.isCancelled else { return }
-                standbyPlayer.pause()
                 stream = source
-                activePlayer.replaceCurrentItem(with: Self.makeItem(source.url, loudness: track.r128))
+                activePlayer.replaceCurrentItem(with: Self.makeItem(source, loudness: track.r128))
                 if let resume { await activePlayer.seek(to: CMTime(seconds: resume, preferredTimescale: 600)) }
+                guard !Task.isCancelled else { return }
                 startActive(resumed: resume != nil && !freshListen)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -689,8 +705,8 @@ final class PlayerEngine {
                   !Task.isCancelled,
                   queue.indices.contains(index + 1), queue[index + 1].id == next.id
             else { return }
-            let item = Self.makeItem(source.url, loudness: next.r128)
-            item.preferredForwardBufferDuration = 30
+            let item = Self.makeItem(source, loudness: next.r128)
+            if !source.isReplacement { item.preferredForwardBufferDuration = 30 }
             standbyPlayer.replaceCurrentItem(with: item)
             standbyPlayer.volume = 0
             standbyPlayer.pause()
@@ -711,7 +727,9 @@ final class PlayerEngine {
         invalidatePreload()
         guard current != nil, !restoredPending else { return }
         retriedTrackID = nil
-        if isPlaying, !isCrossfading, !isLoading {
+        if isLoading {
+            loadCurrent(resumeAt: elapsed, freshListen: listen == nil)
+        } else if isPlaying, !isCrossfading {
             loadCurrent(resumeAt: elapsed)
         } else {
             replacementPreferenceChanged = true
@@ -735,10 +753,12 @@ final class PlayerEngine {
         }
     }
 
-    private static func makeItem(_ url: URL, loudness: Loudness?) -> AVPlayerItem {
-        let item = AVPlayerItem(url: url)
+    private static func makeItem(_ source: StreamSource, loudness: Loudness?) -> AVPlayerItem {
         #if os(macOS)
+        let item = source.isReplacement ? source.replacementItem() : AVPlayerItem(url: source.url)
         item.audioTimePitchAlgorithm = .varispeed
+        #else
+        let item = AVPlayerItem(url: source.url)
         #endif
         AudioAnalyzer.shared.attach(to: item, loudness: loudness)
         return item
@@ -776,7 +796,7 @@ final class PlayerEngine {
             let steps = max(1, Int(seconds * 20))
             for step in 1...steps {
                 try? await Task.sleep(for: Self.fadeStep)
-                if Task.isCancelled { break }
+                if Task.isCancelled { return }
                 let progress = Float(step) / Float(steps)
                 incoming.volume = progress
                 outgoing.volume = 1 - progress
@@ -793,6 +813,7 @@ final class PlayerEngine {
     // MARK: Ticks
 
     private func tick(_ time: CMTime) {
+        guard !isLoading, activePlayer.currentItem != nil else { return }
         elapsed = time.seconds.isFinite ? time.seconds : 0
         if elapsed > 2 { consecutiveFailures = 0 }
         if Date().timeIntervalSince(lastRemembered) > Self.rememberEvery { remember() }
@@ -817,6 +838,9 @@ final class PlayerEngine {
         endListen()
         loadTask?.cancel()
         fadeTask?.cancel()
+        isCrossfading = false
+        isLoading = false
+        stream = nil
         invalidatePreload()
         players.forEach { $0.replaceCurrentItem(with: nil) }
         wave = nil

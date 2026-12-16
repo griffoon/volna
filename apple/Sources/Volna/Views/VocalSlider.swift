@@ -67,6 +67,7 @@ struct VocalSlider: View {
         case .idle: separator.isActive ? "Жду трек" : "Двигай влево, чтобы убрать голос"
         case .preparing: "Загружаю модель…"
         case .working(let progress): "Отделяю голос… \(Int(progress * 100))%"
+        case .aligning: "Синхронизирую звук…"
         case .ready: "Голос отделён"
         case .failed(let message): "Ошибка: \(message)"
         }

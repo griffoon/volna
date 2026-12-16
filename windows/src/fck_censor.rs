@@ -46,22 +46,21 @@ async fn fetch_index() -> Option<Index> {
         .send().await.ok()?.error_for_status().ok()?.json().await.ok()
 }
 
-async fn download(url: Url) -> Option<Vec<u8>> {
-    let mut response = api::http().get(url).timeout(Duration::from_secs(15))
-        .send().await.ok()?.error_for_status().ok()?;
-    if response.content_length().is_some_and(|size| size > MAX_AUDIO_BYTES as u64) { return None; }
-    let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if data.len() + chunk.len() > MAX_AUDIO_BYTES { return None; }
-        data.extend_from_slice(&chunk);
-    }
-    Some(data)
-}
-
 pub async fn replacement(track_id: &str) -> Option<(stream::StreamSource, player::Source)> {
     let id = track_id.split(':').next()?;
     let url = lookup(id).await?;
-    let data = download(url.clone()).await?;
+    let mut response = tokio::time::timeout(Duration::from_secs(10), api::http().get(url.clone()).send())
+        .await.ok()?.ok()?.error_for_status().ok()?;
+    let length = response.content_length();
+    if length.is_some_and(|size| size > MAX_AUDIO_BYTES as u64) { return None; }
+
+    // Buffer a few seconds for probing and hand off the same response to the downloader.
+    let mut data = Vec::new();
+    while data.len() < 96 * 1024 {
+        let Some(chunk) = tokio::time::timeout(Duration::from_secs(15), response.chunk()).await.ok()?.ok()? else { break };
+        if data.len() + chunk.len() > MAX_AUDIO_BYTES { return None; }
+        data.extend_from_slice(&chunk);
+    }
     let codec = if data.starts_with(b"ID3") || matches!(data.as_slice(), [0xff, second, ..] if *second & 0xe6 == 0xe2) {
         "mp3"
     } else if data.starts_with(b"fLaC") {
@@ -71,8 +70,12 @@ pub async fn replacement(track_id: &str) -> Option<(stream::StreamSource, player
     } else {
         return None;
     };
-    let input = player::Source::Bytes { data, ext: codec.into() };
-    player::validate_source(&input).ok()?;
+    let input = player::Source::Streaming {
+        reader: crate::progressive::Reader::start(response, data, length, MAX_AUDIO_BYTES),
+        ext: codec.into(),
+    };
+    let probe = input.clone();
+    tokio::task::spawn_blocking(move || player::validate_source(&probe)).await.ok()?.ok()?;
     let source = stream::StreamSource {
         location: url.into(),
         local: false,

@@ -222,8 +222,14 @@ final class AudioAnalyzer: @unchecked Sendable {
             }
         )
         var tap: MTAudioProcessingTap?
+        #if os(macOS)
+        // Match the original samples before varispeed changes pitch and frame timing.
+        let creationFlag = kMTAudioProcessingTapCreationFlag_PreEffects
+        #else
+        let creationFlag = kMTAudioProcessingTapCreationFlag_PostEffects
+        #endif
         let status = MTAudioProcessingTapCreate(
-            kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap
+            kCFAllocatorDefault, &callbacks, creationFlag, &tap
         )
         return status == noErr ? tap : nil
     }

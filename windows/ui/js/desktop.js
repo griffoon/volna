@@ -224,19 +224,37 @@
       h("div.desktop-main", sidebar, h("div.desktop-center", root), inspector()), dock());
     document.body.append(shell);
     enableBackGesture(root);
-    V.toggleSidebar = () => {
-      const hidden = shell.classList.toggle("sidebar-hidden");
-      sidebar.inert = hidden;
-      toggle.title = hidden ? "Показать боковую панель" : "Скрыть боковую панель";
+    const narrow = matchMedia("(width < 960px)");
+    let pinned = true;
+    function showSidebar(visible) {
+      shell.classList.toggle("sidebar-hidden", !visible);
+      sidebar.inert = !visible;
+      toggle.title = visible ? "Скрыть боковую панель" : "Показать боковую панель";
       toggle.setAttribute("aria-label", toggle.title);
-      toggle.setAttribute("aria-expanded", String(!hidden));
-      V.invoke("resize_window_delta", { deltaW: hidden ? -234 : 234, minW: 726 }).catch(V.logError);
+      toggle.setAttribute("aria-expanded", String(visible));
+    }
+    V.toggleSidebar = () => {
+      const open = sidebar.inert;
+      if (!narrow.matches) pinned = open;
+      else if (open) V.toggleInspector(null);
+      showSidebar(open);
     };
+    const layout = () => showSidebar(!narrow.matches && pinned);
+    layout();
+    narrow.addEventListener("change", layout);
+    V.on("inspector", id => { if (id && narrow.matches) showSidebar(false); });
+    shell.querySelector(".desktop-center").addEventListener("click", event => {
+      if (!narrow.matches || sidebar.inert) return;
+      event.stopPropagation();
+      event.preventDefault();
+      showSidebar(false);
+    }, true);
     V.nav.root("wave", V.buildWave());
     V.nav.root("search", V.buildSearch());
     V.nav.root("library", V.buildLibrary());
     let selected;
     function select(id, playlist) {
+      if (narrow.matches) showSidebar(false);
       const key = playlist?.id || id;
       if (id === "playlist" && key !== selected) V.nav.root(id, V.page(V.pages.playlist(playlist)));
       if (!V.nav.stacks[id]) V.nav.root(id, V.page(V.pages[id]()));

@@ -1,4 +1,5 @@
 import Observation
+import simd
 import SwiftUI
 
 /// Cover art decoded into a plain 8-bit RGBA buffer, shared by the visualizer and the accent picker.
@@ -82,84 +83,62 @@ final class Theme {
     func update(coverURI: String?) async {
         let pixels = await CoverPixels.load(coverURI)
         guard !Task.isCancelled else { return }
-        var target = Self.defaultAccent
-        if Self.followsCover, let pixels, let picked = Self.dominantAccent(pixels) {
-            target = picked
-        }
-        let smoke = pixels.flatMap(Self.smokeColors) ?? Self.smokeFallback(accent: target)
+        let colors = pixels.flatMap(Self.coverColors)
+        let target = Self.followsCover ? colors?.accent ?? Self.defaultAccent : Self.defaultAccent
         withAnimation(.easeInOut(duration: 0.6)) {
-            if target != accentRGB { accentRGB = target }
-            smokePalette = smoke
+            accentRGB = target
+            smokePalette = colors?.palette ?? Self.smokeFallback(accent: target)
         }
     }
 
-    /// Three strongest hue families from the cover, pushed vivid for the visualizers.
-    nonisolated static func smokeColors(_ image: CoverPixels.Image) -> [SIMD3<Float>]? {
-        let buckets = 12
-        var weight = [Double](repeating: 0, count: buckets)
-        var hues = [Double](repeating: 0, count: buckets)
-        let step = max(1, image.width / 32)
+    /// Weight the area of each hue by absolute chroma. Muted artwork keeps its tint,
+    /// and a few bright pixels cannot recolour the whole background.
+    nonisolated static func coverColors(_ image: CoverPixels.Image) -> (accent: SIMD3<Float>, palette: [SIMD3<Float>])? {
+        let count = 24
+        var weights = [Float](repeating: 0, count: count)
+        var sums = [SIMD3<Float>](repeating: .zero, count: count)
+        let step = max(1, image.width / 64)
+        var sampled: Float = 0
         for y in stride(from: 0, to: image.height, by: step) {
             for x in stride(from: 0, to: image.width, by: step) {
+                sampled += 1
                 let i = (y * image.width + x) * 4
-                var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
-                PlatformColor(red: CGFloat(image.bytes[i]) / 255, green: CGFloat(image.bytes[i + 1]) / 255,
-                        blue: CGFloat(image.bytes[i + 2]) / 255, alpha: 1)
-                    .getHue(&h, saturation: &s, brightness: &v, alpha: &a)
-                guard s > 0.12, v > 0.12 else { continue }
-                let bucket = min(buckets - 1, Int(h * CGFloat(buckets)))
-                let w = Double(s * s * v)
-                weight[bucket] += w
-                hues[bucket] += Double(h) * w
+                let rgb = SIMD3<Float>(Float(image.bytes[i]), Float(image.bytes[i+1]), Float(image.bytes[i+2])) / 255
+                let value = rgb.max()
+                let chroma = value - rgb.min()
+                guard value > 0.12, chroma > 0.033 else { continue }
+                let hue: Float
+                if value == rgb.x { hue = (rgb.y - rgb.z) / chroma }
+                else if value == rgb.y { hue = 2 + (rgb.z - rgb.x) / chroma }
+                else { hue = 4 + (rgb.x - rgb.y) / chroma }
+                let bin = (Int((hue * Float(count) / 6).rounded()) + count) % count
+                let weight = chroma * (0.5 + 0.5 * value)
+                weights[bin] += weight
+                sums[bin] += rgb * weight
             }
         }
-        let ranked = weight.indices.sorted { weight[$0] > weight[$1] }
-        guard let first = ranked.first, weight[first] > 32 * 32 * 0.004 else { return nil }
-        let primary = hues[first] / weight[first]
-        let second = ranked.dropFirst().first { weight[$0] > weight[first] * 0.15 && abs($0 - first) > 1 }
-        let secondary = second.map { hues[$0] / weight[$0] } ?? (primary + 0.14).truncatingRemainder(dividingBy: 1)
-        let third = ranked.dropFirst().first {
-            $0 != second && weight[$0] > weight[first] * 0.10 && abs($0 - first) > 1
+        // Merge neighbours around each candidate, including reds across the hue seam.
+        let groups = weights.indices.map { i -> (weight: Float, rgb: SIMD3<Float>) in
+            let left = (i + count - 1) % count
+            let right = (i + 1) % count
+            let weight = weights[left] + weights[i] + weights[right]
+            return (weight, (sums[left] + sums[i] + sums[right]) / max(weight, 0.0001))
         }
-        let tertiary = third.map { hues[$0] / weight[$0] } ?? (primary + 0.85).truncatingRemainder(dividingBy: 1)
-
-        func rgb(_ hue: Double, _ saturation: CGFloat, _ brightness: CGFloat) -> SIMD3<Float> {
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            PlatformColor(hue: CGFloat(hue), saturation: saturation, brightness: brightness, alpha: 1).getRed(&r, green: &g, blue: &b, alpha: &a)
-            return SIMD3(Float(r), Float(g), Float(b))
-        }
-        return [rgb(primary, 0.82, 1.0), rgb(secondary, 0.88, 0.95), rgb(tertiary, 0.85, 0.65)]
-    }
-
-    /// Strongest hue family by saturation × brightness, pushed bright enough to read on black.
-    /// Returns nil for grey covers so they keep the default accent.
-    nonisolated static func dominantAccent(_ image: CoverPixels.Image) -> SIMD3<Float>? {
-        let buckets = 12
-        var weight = [CGFloat](repeating: 0, count: buckets)
-        var sums = [SIMD3<Double>](repeating: .zero, count: buckets)
-        let step = max(1, image.width / 32)
-        for y in stride(from: 0, to: image.height, by: step) {
-            for x in stride(from: 0, to: image.width, by: step) {
-                let i = (y * image.width + x) * 4
-                let r = CGFloat(image.bytes[i]) / 255, g = CGFloat(image.bytes[i + 1]) / 255, b = CGFloat(image.bytes[i + 2]) / 255
-                var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
-                PlatformColor(red: r, green: g, blue: b, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
-                guard s > 0.28, v > 0.22 else { continue }
-                let bucket = min(buckets - 1, Int(h * CGFloat(buckets)))
-                let w = s * s * v
-                weight[bucket] += w
-                sums[bucket] += SIMD3(Double(r), Double(g), Double(b)) * Double(w)
-            }
-        }
-        guard let best = weight.indices.max(by: { weight[$0] < weight[$1] }),
-              weight[best] > CGFloat(32 * 32) * 0.012
-        else { return nil }
-        let avg = sums[best] / Double(weight[best])
-        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
-        PlatformColor(red: CGFloat(avg.x), green: CGFloat(avg.y), blue: CGFloat(avg.z), alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
-        let tuned = PlatformColor(hue: h, saturation: min(max(s, 0.55), 0.9), brightness: max(v, 0.92), alpha: 1)
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
-        tuned.getRed(&r, green: &g, blue: &b, alpha: &a)
-        return SIMD3(Float(r), Float(g), Float(b))
+        let ranked = groups.indices.sorted { groups[$0].weight > groups[$1].weight }
+        guard let best = ranked.first, groups[best].weight > sampled * 0.008 else { return nil }
+        let primary = groups[best].rgb
+        let secondary = ranked.first {
+            let distance = abs($0 - best)
+            return min(distance, count - distance) >= 3 && groups[$0].weight > groups[best].weight * 0.28
+        }.map { groups[$0].rgb } ?? primary
+        let tint = primary / primary.max()
+        // Preserve the primary in the exposed halo. The core is often behind the artwork.
+        let highlight = secondary / secondary.max()
+        let core = highlight * 0.82 + SIMD3<Float>(repeating: 0.18)
+        let shadow = tint * 0.34 + highlight * 0.12
+        let brightness = simd_dot(tint, SIMD3<Float>(0.213, 0.715, 0.072))
+        let lift = max(0, (0.58 - brightness) / max(0.01, 1 - brightness))
+        let accent = tint * (1 - lift) + SIMD3<Float>(repeating: lift)
+        return (accent, [core, tint * 0.92, shadow])
     }
 }

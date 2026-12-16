@@ -199,6 +199,10 @@
     let programmatic = false;
 
     function setContent(found) {
+      cancelFollow?.();
+      clearTimeout(resumeTimer);
+      userScrolling = false;
+      scroll.scrollTop = 0;
       lines = [];
       els = [];
       active = -2;
@@ -319,12 +323,18 @@
     let request = 0;
     el.load = async track => {
       const current = ++request;
-      if (!track) { setContent(null); return; }
+      if (!track) { setContent(null); return false; }
       setContent(undefined);
       try {
         const found = await V.invoke("get_lyrics", { trackId: track.id, title: track.title, artist: track.artists, durationMs: track.durationMs || 0 });
-        if (current === request) setContent(found);
-      } catch (_) { if (current === request) setContent(null); }
+        if (current !== request) return;
+        const available = found?.kind === "synced"
+          ? found.lines.some(line => line.text.trim()) : Boolean(found?.text?.trim());
+        setContent(available ? found : null);
+        return available;
+      } catch (_) {
+        if (current === request) { setContent(null); return false; }
+      }
     };
     el._tick = tick;
     void programmatic;

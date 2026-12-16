@@ -1,4 +1,4 @@
-// macOS-parity Fullscreen Karaoke Player (with Vocal Separation inside the Lyrics card),
+// macOS-parity Fullscreen Karaoke Player with independent voice controls,
 // Floating 264x264 Square Mini-Player, Dislike Undo Toast, and Track Share Menu.
 "use strict";
 
@@ -61,7 +61,7 @@
   V.openFullscreenPlayer = () => {
     if (fsOverlay) return;
     let showLyrics = false;
-    let showVoice = false;
+    let lyricsRequest = 0;
     let scrubbing = false;
     const appWindow = window.__TAURI__?.window?.getCurrentWindow?.();
     const fullscreen = appWindow?.isFullscreen().then(async already => {
@@ -92,6 +92,7 @@
 
     const vizLabel = h("span", (window.Visualizer?.effects[V.vizEffect()]?.title || "дым").toLowerCase());
     const vizBtn = h("button.fs-pill", {
+      title: "Визуализатор",
       onclick: (e) => {
         const current = V.vizEffect();
         const items = (window.Visualizer?.effects || []).map((fx, i) => ({
@@ -116,22 +117,42 @@
       },
     }, V.icon("sparkles"), vizLabel);
 
+    const lyricsLabel = h("span", "Текст");
     const lyricsToggle = h("button.fs-pill", {
+      "aria-pressed": "false",
       onclick: () => {
         showLyrics = !showLyrics;
-        fsOverlay.classList.toggle("with-lyrics", showLyrics);
-        lyricsCard.hidden = !showLyrics;
-        lyricsToggle.classList.toggle("on", showLyrics);
-        if (showLyrics) loadCurrentLyrics();
+        loadCurrentLyrics();
       },
-    }, V.icon("quote"), h("span", "текст"));
+    }, V.icon("quote"), lyricsLabel);
+
+    const voiceToggle = h("button.fs-pill.fs-mic", {
+      title: "Отделение голоса", "aria-label": "Отделение голоса", "aria-expanded": "false",
+      onclick: () => setVoiceOpen(vocalPanel.hidden),
+    }, V.icon("mic"));
+    const vocalAction = h("button.mac-chip", {
+      onclick: () => V.setVocalLevel(V.vocalLevel() < 0.999 ? 1 : 0),
+    });
+    const vocalPanel = h("div.fs-vocal-panel", { hidden: true },
+      h("div.fs-vocal-bar", h("strong", "Отделение голоса"), vocalAction), V.vocalControl());
+    function setVoiceOpen(open) {
+      vocalPanel.hidden = !open;
+      voiceToggle.setAttribute("aria-expanded", String(open));
+      if (open) vocalAction.focus();
+    }
+    function renderVoice() {
+      const active = V.vocalLevel() < 0.999;
+      vocalAction.textContent = active ? "Вернуть голос" : "Отделить голос";
+      voiceToggle.classList.toggle("on", active);
+      voiceToggle.replaceChildren(V.icon(active ? "micSlash" : "mic"));
+    }
 
     const closeBtn = h("button.fs-close", {
       title: "Выйти (Esc)",
       onclick: () => close(),
     }, V.icon("xmark"));
 
-    const topBar = h("div.fs-topbar", clockEl, h("div.fs-spacer"), vizBtn, lyricsToggle, closeBtn);
+    const topBar = h("div.fs-topbar", clockEl, h("div.fs-spacer"), vizBtn, voiceToggle, lyricsToggle, closeBtn, vocalPanel);
 
     // Left / Center Player Column
     const coverHost = h("div.fs-cover-host", V.coverDeck());
@@ -198,59 +219,33 @@
       h("div.fs-transport", dislikeBtn, prevBtn, playBtn, nextBtn, likeBtn),
       h("div.fs-bottom-row", shuffleBtn, volCtrl, repeatBtn, shareBtn));
 
-    // Right Lyrics Card with integrated "отделить голос" button & VocalSlider inside!
     const lyricsView = V.createLyricsView();
-    const lyricsScrollWrap = h("div.fs-lyrics-scroll", lyricsView);
-    const vocalSliderHost = h("div");
-    const vocalBar = h("div.fs-vocal-bar");
-    const vocalFooter = h("div.fs-vocal-footer", vocalBar, vocalSliderHost);
-    const lyricsCard = h("div.fs-lyrics-card", lyricsScrollWrap, vocalFooter);
+    const lyricsCard = h("div.fs-lyrics-card", h("div.fs-lyrics-scroll", lyricsView));
     lyricsCard.hidden = true;
 
-    function renderVocalFooter() {
-      const level = V.vocalLevel ? V.vocalLevel() : 1;
-      const active = level < 0.999;
-      const st = V.vocalState ? V.vocalState() : { phase: "idle", progress: 0 };
-      if (showVoice) {
-        vocalBar.replaceChildren(
-          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontWeight: "600", fontSize: "12px" } },
-            V.icon(active ? "micSlash" : "mic"), "Отделение голоса"),
-          h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
-            active ? h("button.mac-chip", {
-              onclick: () => { V.setVocalLevel(1); showVoice = false; renderVocalFooter(); },
-            }, "вернуть голос") : null,
-            h("button.dock-icon-btn", {
-              title: "Свернуть",
-              onclick: () => { showVoice = false; renderVocalFooter(); },
-            }, V.icon("chevronDown"))));
-        if (!vocalSliderHost.firstChild) vocalSliderHost.replaceChildren(V.vocalControl());
-        vocalSliderHost.hidden = false;
-      } else {
-        let statusText = "";
-        if (active) {
-          if (st.phase === "installing") statusText = `скачиваю модель… ${Math.round(st.progress * 100)}%`;
-          else if (st.phase === "working") statusText = `отделяю голос… ${Math.round(st.progress * 100)}%`;
-          else if (st.phase === "ready") statusText = "голос отделён";
-          else if (st.phase === "failed") statusText = `ошибка: ${st.message}`;
-          else statusText = "караоке активно";
-        }
-        vocalBar.replaceChildren(
-          h("span", { style: { fontSize: "11.5px", color: "var(--acid)", opacity: "0.88" } }, statusText),
-          h(`button.fs-pill${active ? ".on" : ""}`, {
-            onclick: async () => {
-              showVoice = true;
-              if (!active && V.setVocalLevel) await V.setVocalLevel(0);
-              renderVocalFooter();
-            },
-          }, V.icon(active ? "micSlash" : "mic"), h("span", active ? `голос ${Math.round(level * 100)}%` : "отделить голос")));
-        vocalSliderHost.hidden = true;
-      }
+    function setLyricsVisible(visible, label) {
+      lyricsCard.hidden = !visible;
+      fsOverlay.classList.toggle("with-lyrics", visible);
+      lyricsToggle.classList.toggle("on", visible);
+      lyricsToggle.setAttribute("aria-pressed", String(showLyrics));
+      lyricsToggle.title = showLyrics ? "Выключить показ текста" : "Показать текст песни";
+      lyricsLabel.textContent = label;
     }
 
-    function loadCurrentLyrics() { lyricsView.load(P.current); }
+    async function loadCurrentLyrics() {
+      const request = ++lyricsRequest;
+      if (!showLyrics || !P.current) return setLyricsVisible(false, "Текст");
+      setLyricsVisible(!lyricsCard.hidden, "Загрузка…");
+      const available = await lyricsView.load(P.current);
+      if (request !== lyricsRequest || !fsOverlay) return;
+      setLyricsVisible(Boolean(available), available ? "Текст" : "Нет текста");
+    }
 
     const body = h("div.fs-body", playerCol, lyricsCard);
     fsOverlay = h("div.fs-overlay", canvas, h("div.fs-vignette"), topBar, body);
+    fsOverlay.addEventListener("pointerdown", event => {
+      if (!vocalPanel.contains(event.target) && !voiceToggle.contains(event.target)) setVoiceOpen(false);
+    }, { capture: true });
     document.body.append(fsOverlay);
     document.body.classList.add("has-idle");
     requestAnimationFrame(() => fsOverlay?.classList.add("on"));
@@ -263,7 +258,10 @@
 
         titleBtn.textContent = track ? V.fullTitle(track) : "Ничего не играет";
         artistBtn.textContent = track?.artists || "Волна";
-        if (showLyrics) loadCurrentLyrics();
+        lyricsToggle.disabled = !track;
+        titleBtn.title = titleBtn.textContent;
+        artistBtn.title = artistBtn.textContent;
+        loadCurrentLyrics();
       }
       const liked = Boolean(track && P.isLiked(track));
       likeBtn.replaceChildren(V.icon(liked ? "heartFill" : "heart"));
@@ -284,8 +282,7 @@
       viz?.setAccent(rgb);
     });
     const offLevels = V.on("levels", (l) => viz?.setLevels(l));
-    const offVocals = V.on("vocals", renderVocalFooter);
-    const offVocalLvl = V.on("vocal-level", renderVocalFooter);
+    const offVocalLvl = V.on("vocal-level", renderVoice);
 
     let raf = 0;
     function tick() {
@@ -298,20 +295,25 @@
         elapsedEl.textContent = V.time(cur);
       }
       durationEl.textContent = V.time(P.duration || 0);
-      if (showLyrics) lyricsView._tick();
+      if (!lyricsCard.hidden) lyricsView._tick();
       raf = requestAnimationFrame(tick);
     }
     raf = requestAnimationFrame(tick);
 
-    V.closeFullscreen = close;
+    V.closeFullscreen = () => {
+      if (vocalPanel.hidden) return close();
+      setVoiceOpen(false);
+      voiceToggle.focus();
+    };
 
     function close() {
       if (!fsOverlay) return;
+      lyricsRequest++;
       const el = fsOverlay;
       fsOverlay = null;
       cancelAnimationFrame(raf);
       clearInterval(clockTimer);
-      offPlayer(); offTrack(); offLevels(); offVocals(); offVocalLvl();
+      offPlayer(); offTrack(); offLevels(); offVocalLvl();
       V.closeFullscreen = null;
       fullscreen?.then(changed => { if (changed && !fsOverlay) appWindow.setFullscreen(false).catch(V.logError); });
       document.body.classList.remove("has-idle");
@@ -320,7 +322,7 @@
     }
 
     render();
-    renderVocalFooter();
+    renderVoice();
   };
 
   // Override old idle/player openers so every trigger uses the unified macOS Fullscreen Player

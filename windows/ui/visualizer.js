@@ -243,37 +243,6 @@ void main() {
     return canvas;
   }
 
-  /// Extracts 3 vivid, well-separated colors from the cover art (matching Theme.smokeColors on macOS).
-  function smokePalette(image) {
-    const V = window.V;
-    const data = V.pixels(image, 32, 32);
-    const buckets = 18;
-    const weight = new Array(buckets).fill(0);
-    const hues = new Array(buckets).fill(0);
-    for (let i = 0; i < data.length; i += 4) {
-      const [h, s, v] = V.rgbToHsv(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255);
-      if (s < 0.16 || v < 0.14) continue;
-      const bucket = Math.min(buckets - 1, Math.floor(h * buckets));
-      const w = (s * s + 0.15) * v;
-      weight[bucket] += w;
-      hues[bucket] += h * w;
-    }
-    const ranked = weight.map((_, i) => i).sort((a, b) => weight[b] - weight[a]);
-    const first = ranked[0];
-    if (!(weight[first] > 32 * 32 * 0.004)) return null;
-    const primary = hues[first] / weight[first];
-    const dist = (a, b) => Math.min(Math.abs(a - b), buckets - Math.abs(a - b));
-    const second = ranked.find((b) => b !== first && weight[b] > weight[first] * 0.12 && dist(b, first) >= 2);
-    const secondary = second !== undefined ? hues[second] / weight[second] : (primary + 0.14) % 1;
-    const third = ranked.find((b) => b !== first && b !== second && weight[b] > weight[first] * 0.08 && dist(b, first) >= 2 && (second === undefined || dist(b, second) >= 2));
-    const tertiary = third !== undefined ? hues[third] / weight[third] : (primary + 0.82) % 1;
-    return {
-      core: V.hsvToRgb(primary, 0.82, 1.0),
-      glow: V.hsvToRgb(secondary, 0.88, 0.92),
-      shade: V.hsvToRgb(tertiary, 0.85, 0.52),
-    };
-  }
-
   const noop = { supported: false, setLevels() {}, setCover() {}, setEffect() {}, setAccent() {}, setPlaying() {}, setCalm() {}, setAscii() {}, dispose() {} };
 
   function create(canvas) {
@@ -425,7 +394,7 @@ void main() {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
         s.hasCover = 1;
         try {
-          s.smoke = smokePalette(image);
+          s.smoke = window.V.coverColors(window.V.pixels(image, 64, 64));
         } catch (_) {
           s.smoke = null;
         }

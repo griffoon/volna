@@ -39,6 +39,7 @@ const BUFFER_SECONDS: f64 = 0.5;
 pub enum Source {
     File(PathBuf),
     Bytes { data: Vec<u8>, ext: String },
+    Streaming { reader: crate::progressive::Reader, ext: String },
 }
 
 enum Cmd {
@@ -87,9 +88,11 @@ pub struct Status {
     pub duration: f64,
     pub playing: bool,
     pub ended: bool,
+    pub stream_failed: bool,
 }
 
 pub struct Player {
+    download: Mutex<Option<crate::progressive::Reader>>,
     tx: mpsc::Sender<Cmd>,
     shared: Arc<Shared>,
 }
@@ -109,10 +112,17 @@ impl Player {
             .spawn(move || run(worker, rx, ready_tx))
             .map_err(|e| e.to_string())?;
         ready_rx.recv().map_err(|e| e.to_string())??;
-        Ok(Self { tx, shared })
+        Ok(Self { tx, shared, download: Mutex::new(None) })
     }
 
     pub fn load(&self, source: Source, fade_seconds: f64) -> Result<(), String> {
+        let mut download = lock(&self.download);
+        if let Some(old) = download.take() {
+            if fade_seconds <= 0.0 { old.cancel(); }
+        }
+        if let Source::Streaming { reader, .. } = &source {
+            *download = Some(reader.clone());
+        }
         self.tx.send(Cmd::Load(source, fade_seconds)).map_err(|e| e.to_string())
     }
 
@@ -121,6 +131,8 @@ impl Player {
     }
 
     pub fn stop(&self) -> Result<(), String> {
+        self.set_playing(false);
+        if let Some(old) = lock(&self.download).take() { old.cancel(); }
         self.tx.send(Cmd::Stop).map_err(|e| e.to_string())
     }
 
@@ -191,6 +203,7 @@ impl Player {
             position: base + frames * f64::from(speed(&self.shared)) / rate,
             duration: self.shared.duration_millis.load(Ordering::Relaxed) as f64 / 1000.0,
             playing: self.shared.playing.load(Ordering::Relaxed),
+            stream_failed: lock(&self.download).as_ref().is_some_and(|reader| reader.failed()),
             ended: self.shared.ended.load(Ordering::Relaxed) && buffered(&self.shared) == 0,
         }
     }
@@ -485,6 +498,11 @@ impl Session {
                 }
                 let file = File::open(&path).map_err(|e| e.to_string())?;
                 (MediaSourceStream::new(Box::new(file), Default::default()), hint)
+            }
+            Source::Streaming { reader, ext } => {
+                let mut hint = Hint::new();
+                hint.with_extension(&ext);
+                (MediaSourceStream::new(Box::new(reader), Default::default()), hint)
             }
             Source::Bytes { data, ext } => {
                 let mut hint = Hint::new();

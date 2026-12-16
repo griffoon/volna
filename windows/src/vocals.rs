@@ -428,6 +428,10 @@ fn decode(source: Source) -> Result<[Vec<i16>; 2], String> {
             }
             Box::new(fs::File::open(&path).map_err(|e| e.to_string())?)
         }
+        Source::Streaming { reader, ext } => {
+            hint.with_extension(&ext);
+            Box::new(reader)
+        }
         Source::Bytes { data, ext } => {
             hint.with_extension(&ext);
             Box::new(Cursor::new(data))

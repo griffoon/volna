@@ -16,6 +16,7 @@ final class VocalSeparator {
         case idle
         case preparing
         case working(Double)
+        case aligning
         case ready
         case failed(String)
     }
@@ -56,10 +57,10 @@ final class VocalSeparator {
         // Utility priority: the model must not starve AVPlayer's own audio threads.
         job = Task.detached(priority: .utility) { [weak self] in
             do {
-                try await SeparationJob.run(source: stream) { progress in
+                try await SeparationJob.run(source: stream) { phase in
                     Task { @MainActor in
                         guard let self, self.jobStream == stream else { return }
-                        self.phase = progress >= 1 ? .ready : .working(progress)
+                        self.phase = phase
                     }
                 }
             } catch is CancellationError {
@@ -129,15 +130,35 @@ final class VocalStem: @unchecked Sendable {
 
     var offset: Int? { alignment.withLock { $0.offset } }
 
-    /// Called by the tap with what it is playing until an offset is known; keeps the first offer.
+    // macOS may deliver fewer than 1024 frames per callback (e.g. 898 at 44.1 kHz).
+    // Gather a contiguous window before asking the worker to correlate it.
+    private static let probeLength = 1024
+
     func offerProbe(start: Int, samples: UnsafePointer<Float>, count: Int) {
         alignment.withLock { state in
-            guard state.offset == nil, state.probe == nil, count >= 1024 else { return }
-            state.probe = (start, Array(UnsafeBufferPointer(start: samples, count: count)))
+            guard state.offset == nil, count > 0 else { return }
+            if let probe = state.probe {
+                guard probe.samples.count < Self.probeLength else { return }
+                // Timestamps can be rounded, but don't join samples across a seek.
+                if abs(start - (probe.start + probe.samples.count)) > 96 {
+                    state.probe = nil
+                }
+            }
+            if state.probe == nil {
+                state.probe = (start, [])
+                state.probe?.samples.reserveCapacity(Self.probeLength)
+            }
+            let remaining = Self.probeLength - (state.probe?.samples.count ?? 0)
+            state.probe?.samples.append(contentsOf: UnsafeBufferPointer(start: samples, count: min(count, remaining)))
         }
     }
 
-    fileprivate func takeProbe() -> (start: Int, samples: [Float])? { alignment.withLock { $0.probe } }
+    fileprivate func takeProbe() -> (start: Int, samples: [Float])? {
+        alignment.withLock { state in
+            guard let probe = state.probe, probe.samples.count == Self.probeLength else { return nil }
+            return probe
+        }
+    }
 
     func noteResync() { alignment.withLock { $0.resyncs += 1 } }
 
@@ -210,7 +231,7 @@ private enum SeparationJob {
     /// UVR's per-model gain correction for the vocal estimate.
     static let compensate: Float = 1.009
 
-    static func run(source: StreamSource, progress: @escaping @Sendable (Double) -> Void) async throws {
+    static func run(source: StreamSource, progress: @escaping @Sendable (VocalSeparator.Phase) -> Void) async throws {
         let model = try await VocalModel.load()
         let file = try await localFile(for: source)
         try Task.checkCancellation()
@@ -281,18 +302,21 @@ private enum SeparationJob {
             stem.markProcessed(isLast ? capacity : (chunkStart + hi) * hop)
             let elapsed = (ContinuousClock.now - started) / .seconds(1)
             stem.noteSpeed(Double((chunkStart + hi) * hop) / sampleRate / max(elapsed, 0.001))
-            progress(isLast ? 1 : min(0.99, Double((chunkStart + hi) * hop) / Double(total)))
             align(stem)
             if isLast { break }
+            progress(.working(min(0.99, Double((chunkStart + hi) * hop) / Double(total))))
             // Next chunk starts `edge` frames before the first frame it will keep.
             chunkStart += hi - edge
         }
 
         // Playback may start (or the probe may be unclear) after separation is done.
-        for _ in 0..<600 where stem.offset == nil {
+        if stem.offset == nil { progress(.aligning) }
+        // A paused player may supply its first samples much later. Stream changes cancel the job.
+        while stem.offset == nil {
             try await Task.sleep(for: .milliseconds(200))
             align(stem)
         }
+        progress(.ready)
     }
 
     /// Writes an interleaved float sample buffer into the stem's mix; returns the new length.

@@ -89,12 +89,12 @@
     function render() {
       const track = P.current;
       const mode = P.isWave || !track ? MY_WAVE : "Сейчас играет";
-      badge.textContent = track && !P.isPlaying ? `${mode} · пауза` : mode;
+      badge.textContent = P.isLoading ? "Загрузка трека…" : track && !P.isPlaying ? `${mode} · пауза` : mode;
 
       artistBtn.textContent = track?.artistList?.[0]?.name || track?.artists || MY_WAVE;
       trackBtn.textContent = track ? V.fullTitle(track) : "Нажми «Слушать», чтобы запустить поток";
 
-      playBtn.title = track ? (P.isPlaying ? "Пауза" : "Продолжить") : "Слушать";
+      playBtn.title = P.isLoading ? "Загрузка…" : track ? (P.isPlaying ? "Пауза" : "Продолжить") : "Слушать";
       playBtn.setAttribute("aria-label", playBtn.title);
       playBtn.replaceChildren(
         P.isLoading ? h("span.spinner.dark.small") : V.glyph(track && P.isPlaying ? "pause" : "play", 13),

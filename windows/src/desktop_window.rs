@@ -5,7 +5,7 @@ use tauri::utils::config::WindowEffectsConfig;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Size, WebviewWindow};
 use tokio::sync::Mutex;
 
-const DESKTOP_MIN_WIDTH: f64 = 726.0;
+const DESKTOP_MIN_WIDTH: f64 = 360.0;
 const DESKTOP_MIN_HEIGHT: f64 = 600.0;
 const SIDEBAR_DELTA: f64 = 234.0;
 const MINI_DEFAULT: f64 = 264.0;
