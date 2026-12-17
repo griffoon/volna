@@ -5,6 +5,17 @@ import SwiftUI
 struct MacFullscreenPlayerView: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(Session.self) private var session
+    @Environment(Router.self) private var router
+
+    @Environment(\.macSheetWidth) private var sheetWidth
+
+    private enum Panel: String, Identifiable {
+        case queue = "Очередь"
+        case equalizer = "Эквалайзер"
+        case effects = "Скорость и реверберация"
+        var id: String { rawValue }
+    }
+    @State private var panel: Panel?
 
     let lyrics: LyricsLoader
     let openArtist: (String, String) -> Void
@@ -69,7 +80,7 @@ struct MacFullscreenPlayerView: View {
 
             VStack(spacing: 0) {
                 GeometryReader { bar in
-                    topBar(compact: bar.size.width < 550)
+                    topBar(compact: bar.size.width < 550, iconsOnly: bar.size.width < 390)
                 }
                 .frame(height: 34)
                     .padding(.horizontal, 16)
@@ -145,8 +156,9 @@ struct MacFullscreenPlayerView: View {
 
     // MARK: Top Bar (Clock + Visualizer picker + Round Close button)
 
-    private func topBar(compact: Bool) -> some View {
-        HStack(spacing: compact ? 8 : 12) {
+    private func topBar(compact: Bool, iconsOnly: Bool) -> some View {
+        let hideLyricsLabel = iconsOnly && (!showLyrics || hasLyrics)
+        return HStack(spacing: compact ? 8 : 12) {
             if !compact {
                 TimelineView(.everyMinute) { context in
                     HStack(spacing: 8) {
@@ -212,17 +224,22 @@ struct MacFullscreenPlayerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "quote.bubble")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(lyricsLabel)
-                        .font(Brand.mono(12, weight: .semibold))
+                    if !hideLyricsLabel {
+                        Text(lyricsLabel)
+                            .font(Brand.mono(12, weight: .semibold))
+                    }
                 }
                 .foregroundStyle(split ? .black : .white.opacity(0.9))
-                .padding(.horizontal, 12)
-                .frame(height: 34)
+                .padding(.horizontal, hideLyricsLabel ? 0 : 10)
+                .frame(minWidth: 34, minHeight: 34)
                 .background(split ? Brand.acid : .white.opacity(0.09), in: .capsule)
             }
             .buttonStyle(.plain)
             .disabled(player.current == nil)
+            .accessibilityLabel(lyricsLabel)
             .help(showLyrics ? "Выключить показ текста" : "Показать текст песни")
+
+            moreMenu
 
             // Round close button
             Button(action: close) {
@@ -235,6 +252,56 @@ struct MacFullscreenPlayerView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.escape, modifiers: [])
             .help("Выйти из полноэкранного режима (Esc)")
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button("Очередь", systemImage: "list.bullet") { panel = .queue }
+            Button("Эквалайзер", systemImage: "slider.horizontal.3") { panel = .equalizer }
+            Button("Скорость и реверберация", systemImage: "waveform") { panel = .effects }
+            Menu("Таймер сна", systemImage: "moon.zzz") { SleepTimerMenuItems() }
+            Button("Мини-плеер", systemImage: "pip.enter") { router.miniPlayerToggleTick += 1 }
+            if let track = player.current {
+                Divider()
+                TrackMenu(track: track)
+            }
+            Divider()
+            Button("Устройства", systemImage: "airplayaudio") { router.destination = .devices }
+            Button("Настройки", systemImage: "gearshape") { router.destination = .settings }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(.white.opacity(0.09), in: .circle)
+        }
+        .menuIndicator(.hidden)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Ещё")
+        .help("Действия с треком и настройки звука")
+        .popover(item: $panel, arrowEdge: .bottom) { selected in
+            VStack(spacing: 0) {
+                HStack {
+                    Text(selected.rawValue).font(.headline)
+                    Spacer()
+                    Button("Закрыть", systemImage: "xmark") { panel = nil }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.plain)
+                }
+                .padding(16)
+                Divider()
+                switch selected {
+                case .queue: QueueView().frame(height: 400)
+                case .equalizer: EqualizerView().frame(height: 440)
+                case .effects: MacPlaybackEffects().padding(16)
+                }
+            }
+            .frame(width: min(sheetWidth, selected == .equalizer ? 420 : 320))
+            .tint(Brand.acid)
+            .preferredColorScheme(.dark)
         }
     }
 
@@ -468,7 +535,7 @@ struct MacFullscreenPlayerView: View {
             VocalSlider()
         }
         .padding(16)
-        .frame(width: 356)
+        .frame(width: min(356, sheetWidth))
         .preferredColorScheme(.dark)
     }
 

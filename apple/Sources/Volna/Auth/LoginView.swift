@@ -13,6 +13,9 @@ struct LoginView: View {
         string: "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d"
     )!
 
+    #if os(macOS)
+    @Environment(\.macSheetWidth) private var sheetWidth
+    #endif
     @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
     @State private var input = ""
@@ -218,7 +221,7 @@ struct LoginView: View {
                 }
             }
             #if os(macOS)
-            .frame(minWidth: 460, minHeight: 620)
+            .frame(width: min(sheetWidth, 460), height: 540)
             #endif
         }
     }

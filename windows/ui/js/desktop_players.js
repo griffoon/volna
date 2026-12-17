@@ -58,16 +58,61 @@
   // ---------- Fullscreen Karaoke Player (MacFullscreenPlayerView parity) ----------
   let fsOverlay = null;
 
+  let previousWindow = null;
+  let windowChange = Promise.resolve();
+
   V.openFullscreenPlayer = () => {
     if (fsOverlay) return;
     let showLyrics = false;
     let lyricsRequest = 0;
     let scrubbing = false;
     const appWindow = window.__TAURI__?.window?.getCurrentWindow?.();
-    const fullscreen = appWindow?.isFullscreen().then(async already => {
-      if (!already) await appWindow.setFullscreen(true);
-      return !already;
-    }).catch(V.logError);
+    // The player fills the WebView. Only an explicit menu action changes the OS window.
+    let fullscreen = false;
+    function changeMode(action) {
+      windowChange = windowChange.then(action).catch(error => {
+        V.logError(error);
+        V.toast("Не удалось изменить размер окна");
+      });
+      return windowChange;
+    }
+    async function setFullscreen(enabled) {
+      await appWindow.setFullscreen(enabled);
+      fullscreen = enabled;
+    }
+    async function togglePortrait() {
+      if (fullscreen) await setFullscreen(false);
+      const maximized = await appWindow.isMaximized();
+      if (maximized) await appWindow.unmaximize();
+      if (previousWindow) {
+        await appWindow.setSize(previousWindow.size);
+        await appWindow.setPosition(previousWindow.position);
+        if (previousWindow.maximized) await appWindow.maximize();
+        previousWindow = null;
+        return;
+      }
+
+      const position = await appWindow.outerPosition();
+      const size = await appWindow.innerSize();
+      const scale = await appWindow.scaleFactor();
+      const outer = await appWindow.outerSize();
+      const area = (await window.__TAURI__.window.currentMonitor())?.workArea;
+      const frameHeight = outer.height - size.height;
+      const available = area ? Math.floor((area.size.height - frameHeight) / scale) : 652;
+      const height = Math.max(600, Math.min(652, available));
+      const { LogicalSize, PhysicalPosition } = window.__TAURI__.dpi;
+      previousWindow = { size, position, maximized };
+      await appWindow.setSize(new LogicalSize(360, height));
+      if (area) {
+        const resized = await appWindow.outerSize();
+        const fit = (axis, length) => {
+          const center = position[axis] + (outer[length] - resized[length]) / 2;
+          const limit = area.position[axis] + area.size[length] - resized[length];
+          return Math.round(Math.max(area.position[axis], Math.min(center, limit)));
+        };
+        await appWindow.setPosition(new PhysicalPosition(fit("x", "width"), fit("y", "height")));
+      }
+    }
 
     const canvas = h("canvas.viz.on");
     const viz = window.Visualizer ? window.Visualizer.create(canvas) : null;
@@ -206,12 +251,26 @@
       onclick: (e) => P.current && V.openShareMenu(e.currentTarget, P.current),
     }, V.icon("share"));
 
-    const more = h("button.fs-pill", { title: "Действия с треком", onclick: e => {
-      if (P.current) V.menu.open(e.currentTarget, V.trackMenu(P.current));
-    } }, V.icon("ellipsis"));
-    const sleep = h("button.fs-pill", { title: "Таймер сна", onclick: e => V.menu.open(e.currentTarget, V.sleepMenu()) }, V.icon("moon"));
+    const more = h("button.fs-pill", {
+      title: "Действия с треком и настройки звука", "aria-label": "Ещё",
+      onclick: () => V.menu.open(more, [
+        ...(appWindow ? [
+          { label: previousWindow ? "Вернуть размер окна" : "Узкое окно", icon: "phone", action: () => changeMode(togglePortrait) },
+          { label: fullscreen ? "Выйти из полноэкранного режима" : "На весь экран", icon: "expand", action: () => changeMode(() => setFullscreen(!fullscreen)) },
+          "-",
+        ] : []),
+        { label: "Очередь", icon: "list", action: V.openQueue },
+        { label: "Эквалайзер", icon: "sliders", action: V.openEqualizer },
+        { label: "Скорость и реверберация", icon: "waveform", action: () => V.openSettings("sound") },
+        { label: "Таймер сна", icon: "moon", action: () => V.menu.open(more, V.sleepMenu()) },
+        { label: "Мини-плеер", icon: "pip", action: async () => { await close(); V.toggleMiniPlayer(true); } },
+        ...(P.current ? ["-", ...V.trackMenu(P.current)] : []),
+        "-",
+        { label: "Устройства", icon: "speakers", action: () => V.route.destination("devices") },
+        { label: "Настройки", icon: "gear", action: () => V.openSettings() },
+      ]),
+    }, V.icon("ellipsis"));
     topBar.insertBefore(more, closeBtn);
-    topBar.insertBefore(sleep, closeBtn);
     const playerCol = h("div.fs-player-col",
       coverHost,
       h("div.fs-titles", titleBtn, artistBtn),
@@ -301,9 +360,14 @@
     raf = requestAnimationFrame(tick);
 
     V.closeFullscreen = () => {
-      if (vocalPanel.hidden) return close();
-      setVoiceOpen(false);
-      voiceToggle.focus();
+      if (!vocalPanel.hidden) {
+        setVoiceOpen(false);
+        voiceToggle.focus();
+      } else if (fullscreen) {
+        return changeMode(() => setFullscreen(false));
+      } else {
+        return close();
+      }
     };
 
     function close() {
@@ -315,10 +379,10 @@
       clearInterval(clockTimer);
       offPlayer(); offTrack(); offLevels(); offVocalLvl();
       V.closeFullscreen = null;
-      fullscreen?.then(changed => { if (changed && !fsOverlay) appWindow.setFullscreen(false).catch(V.logError); });
       document.body.classList.remove("has-idle");
       el.classList.remove("on");
       setTimeout(() => { viz?.dispose(); el.remove(); }, 220);
+      return changeMode(() => fullscreen && setFullscreen(false));
     }
 
     render();

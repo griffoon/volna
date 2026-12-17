@@ -85,7 +85,7 @@
       } else {
         progressFill = null;
       }
-      parts.push(V.terminalLabel(`в сети · ${s.devices.length}`));
+      parts.push(V.terminalLabel(`в сети ${s.devices.length}`));
       if (!s.devices.length) {
         parts.push(h("div.feed-empty", "Других устройств нет. Открой Яндекс Музыку на телефоне или Станции."));
       }

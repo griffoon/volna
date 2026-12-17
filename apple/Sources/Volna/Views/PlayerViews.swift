@@ -328,7 +328,7 @@ struct NowPlayingView: View {
                 }
                 Spacer()
                 Menu {
-                    sleepMenu
+                    SleepTimerMenuItems()
                 } label: {
                     ActionLabel(symbol: player.sleepTimer == nil ? "moon.zzz" : "moon.zzz.fill", label: "сон",
                                 active: player.sleepTimer != nil)
@@ -362,8 +362,12 @@ struct NowPlayingView: View {
         .padding(.bottom, 34)
     }
 
-    @ViewBuilder
-    private var sleepMenu: some View {
+}
+
+struct SleepTimerMenuItems: View {
+    @Environment(PlayerEngine.self) private var player
+
+    var body: some View {
         if let timer = player.sleepTimer {
             switch timer {
             case .at(let date):

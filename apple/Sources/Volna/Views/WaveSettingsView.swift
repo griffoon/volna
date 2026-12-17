@@ -7,6 +7,19 @@ struct WaveSettingsView: View {
     @Environment(Session.self) private var session
     @Environment(PlayerEngine.self) private var player
     @Environment(Router.self) private var router
+    #if os(macOS)
+    @Environment(\.compactDetail) private var compact
+    @Environment(\.dismiss) private var dismiss
+    #else
+    private let compact = false
+    #endif
+
+    private func closeSettings() {
+        router.destination = nil
+        #if os(macOS)
+        dismiss()
+        #endif
+    }
     @State private var settings: WaveSettings?
     /// Chosen option index per setting; -1 (or absent) is "любое".
     @State private var picks: [String: Int] = [:]
@@ -32,7 +45,7 @@ struct WaveSettingsView: View {
                 if let settings {
                     #if os(macOS)
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: compact ? 14 : 20) {
                             ForEach(rows(settings), id: \.key) { row in
                                 macSettingGroup(title: row.title, options: row.options, key: row.key)
                             }
@@ -107,7 +120,7 @@ struct WaveSettingsView: View {
                 .font(Brand.mono(12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Text(summary.uppercased())
-                .font(Brand.display(30))
+                .font(Brand.display(compact ? 22 : 30))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -158,8 +171,8 @@ struct WaveSettingsView: View {
             Text(label)
                 .font(Brand.mono(12, weight: active ? .bold : .medium))
                 .foregroundStyle(active ? .black : .white.opacity(0.85))
-                .padding(.horizontal, 14)
-                .frame(height: 34)
+                .padding(.horizontal, compact ? 10 : 14)
+                .frame(height: compact ? 30 : 34)
                 .background(active ? Brand.acid : .white.opacity(0.08), in: .capsule)
                 .overlay(Capsule().stroke(active ? .clear : .white.opacity(0.14), lineWidth: 1))
         }
@@ -201,7 +214,7 @@ struct WaveSettingsView: View {
                                 Button {
                                     Haptics.launch()
                                     player.startWave(seeds: [station.id.seed], title: station.name)
-                                    router.destination = nil
+                                    closeSettings()
                                 } label: {
                                     Label(station.name.lowercased(), systemImage: Self.stationSymbol(station))
                                         .font(Brand.mono(12, weight: .bold))
@@ -250,14 +263,14 @@ struct WaveSettingsView: View {
                 }
             }
             player.startWave()
-            router.destination = nil
+            closeSettings()
         } label: {
             HStack(spacing: 10) {
                 TransportGlyph.icon(.play, height: 16)
                 Text("запустить").font(Brand.mono(15, weight: .heavy))
             }
             .foregroundStyle(Brand.ink)
-            .frame(maxWidth: .infinity, minHeight: 56)
+            .frame(maxWidth: .infinity, minHeight: compact ? 44 : 56)
             .background(Brand.acid, in: .capsule)
             .shadow(color: Brand.acid.opacity(0.45), radius: 18)
         }

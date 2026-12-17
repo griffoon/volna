@@ -8,6 +8,7 @@
   const CHART_PREVIEW = 10;
   const TRACK_PREVIEW = 5;
   const RELEASES_PAGE = 24;
+  const REFRESH_MS = 120_000;
 
   /// Yandex titles mix «вы» and «ты»; the app speaks informally, so they are brought to one voice.
   const SWAPS = [
@@ -72,12 +73,27 @@
   // ---------- the feed ----------
   V.buildFeed = function buildFeed() {
     let loading = false;
+    let timer;
+    let previous;
+    let markedRows = [];
     let collapsed = new Set(V.store.get("homeCollapsed", []));
     const refreshIcon = V.icon("refresh");
     const refreshLabel = h("span", "обновить");
-    const refresh = h("button.capsule-outline", { onclick: () => load(true) }, refreshIcon, refreshLabel);
+    const refresh = h("button.capsule-outline", { title: "Обновить рекомендации", "aria-label": "Обновить рекомендации", onclick: () => load() }, refreshIcon, refreshLabel);
     const body = h("div.feed-body", V.loading());
     const el = h("div.feed", h("div.feed-head", h("h2.feed-kicker", "Рекомендации"), refresh), body);
+
+    V.onWhileAlive(el, "player", () => markedRows.forEach(row => row._mark?.()));
+
+    function refreshIfVisible() {
+      if (!el.isConnected) return;
+      if (document.hidden || !el.closest(".tab.on") || el.closest(".page.behind")
+          || document.body.matches(".has-idle, .mini-mode, .has-sheet")) {
+        timer = setTimeout(refreshIfVisible, 5000);
+        return;
+      }
+      load(true);
+    }
 
     function toggle(title) {
       if (collapsed.has(title)) collapsed.delete(title); else collapsed.add(title);
@@ -87,7 +103,7 @@
     /// Section title: the name opens the whole list, the chevron folds the shelf like a spoiler.
     function section(title, open, makeContent) {
       const content = makeContent();
-      const box = h("div.feed-section", { "data-collapsed": collapsed.has(title) ? "1" : null });
+      const box = h("div.feed-section", { "data-title": title, "data-collapsed": collapsed.has(title) ? "1" : null });
       const chevron = h("button.fold", {
         title: collapsed.has(title) ? `Развернуть: ${title}` : `Свернуть: ${title}`,
         onclick: () => {
@@ -114,9 +130,8 @@
       return h("div.feed-tracks", tracks.map((track, i) => V.trackRow(track, numbered ? i + 1 : null, () => P.play(tracks, i))));
     }
 
-    function render(home, days) {
+    function render(home, recent) {
       const sections = [];
-      const recent = V.recentContexts(days);
       if (recent.length) {
         sections.push(section("недавно слушал",
           () => V.route.push("history", { title: "История" }),
@@ -153,32 +168,52 @@
           pushTracks("Чарт", `топ ${home.chart.length}`, home.chart, true),
           () => trackBlock(home.chart.slice(0, CHART_PREVIEW), true)));
       }
+      const offsets = new Map(V.$$(".feed-section", body).map(section =>
+        [section.dataset.title, section.querySelector(".feed-shelf")?.scrollLeft]));
       body.replaceChildren(...(sections.length ? sections : [h("div.feed-empty", "Подборки не загрузились")]));
-      // Keep the playing row marked as the track changes.
-      const rows = V.$$(".track-row", body);
-      const off = V.on("player", () => (body.isConnected ? rows.forEach((r) => r._mark?.()) : off()));
+      for (const section of sections) {
+        const shelf = section.querySelector(".feed-shelf");
+        if (shelf) shelf.scrollLeft = offsets.get(section.dataset.title) || 0;
+      }
+      markedRows = V.$$(".track-row", body);
     }
 
-    async function load(force = false) {
+    async function load(background = false) {
       if (loading) return;
+      clearTimeout(timer);
       loading = true;
       refresh.disabled = true;
-      refreshLabel.textContent = "обновляю…";
-      refreshIcon.classList.add("spinning");
-      if (force || !body.querySelector(".feed-section")) body.replaceChildren(V.loading());
+      if (!background) {
+        refreshLabel.textContent = "обновляю…";
+        refreshIcon.classList.add("spinning");
+      }
       try {
-        const [home, days] = await Promise.all([
+        const [home, recent] = await Promise.all([
           V.invoke("home_feed"),
-          V.invoke("history").catch(() => []),
+          V.invoke("history").then(days => V.recentContexts(days)).catch(() => previous?.recent ?? []),
         ]);
-        render(home, days);
+        // The native feed returns empty sections when an individual request fails.
+        if (previous) {
+          for (const key of ["generated", "events", "releases", "chart"]) {
+            if (home[key].length) continue;
+            home[key] = previous.home[key];
+            if (key === "releases") home.releaseIds = previous.home.releaseIds;
+          }
+        }
+        const signature = JSON.stringify([home, recent]);
+        if (signature !== previous?.signature) {
+          render(home, recent);
+          previous = { home, recent, signature };
+        }
       } catch (error) {
-        body.replaceChildren(h("div.feed-empty", "Подборки не загрузились"), V.errorBanner(String(error), () => load(true)));
+        if (!previous) body.replaceChildren(V.errorBanner(String(error), () => load()));
+        else if (!background) V.toast("Не удалось обновить рекомендации");
       } finally {
         loading = false;
         refresh.disabled = false;
         refreshLabel.textContent = "обновить";
         refreshIcon.classList.remove("spinning");
+        timer = setTimeout(refreshIfVisible, REFRESH_MS);
       }
     }
 

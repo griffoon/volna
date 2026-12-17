@@ -88,7 +88,7 @@ extension View {
         #else
         self.sheet(isPresented: isPresented) {
             content()
-                .frame(minWidth: 720, minHeight: 540)
+                .modifier(MacCoverSize())
         }
         #endif
     }
@@ -103,8 +103,18 @@ extension View {
         #else
         self.sheet(item: item) { value in
             content(value)
-                .frame(minWidth: 720, minHeight: 540)
+                .modifier(MacCoverSize())
         }
         #endif
     }
 }
+
+#if os(macOS)
+private struct MacCoverSize: ViewModifier {
+    @Environment(\.macSheetWidth) private var width
+
+    func body(content: Content) -> some View {
+        content.frame(width: min(width, 720), height: 540)
+    }
+}
+#endif

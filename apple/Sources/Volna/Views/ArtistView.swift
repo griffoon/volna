@@ -31,9 +31,9 @@ struct ArtistView: View {
     }
 
     private var bioCaption: String? {
-        if translatedBio != nil { return "genius · перевод" }
+        if translatedBio != nil { return "genius, перевод" }
         if about?.description?.isEmpty == false { return nil }
-        if geniusBio != nil { return translation != nil ? "genius · перевожу…" : "genius" }
+        if geniusBio != nil { return translation != nil ? "genius, перевожу…" : "genius" }
         return nil
     }
 
@@ -127,7 +127,7 @@ struct ArtistView: View {
                     // Discography
                     let discItems = discography.isEmpty ? (info?.albums ?? []) : discography
                     if !discItems.isEmpty {
-                        macAlbumShelf("дискография · \(discItems.count)", discItems)
+                        macAlbumShelf("дискография \(discItems.count)", discItems)
                     }
 
                     // Compilations
@@ -138,7 +138,7 @@ struct ArtistView: View {
                     // Concerts
                     if !concerts.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            TerminalLabel(text: "концерты · \(concerts.count)")
+                            TerminalLabel(text: "концерты \(concerts.count)")
                             VStack(spacing: 8) {
                                 ForEach(concerts) { concert in
                                     ConcertRow(concert: concert)
@@ -267,11 +267,11 @@ struct ArtistView: View {
                 }
             }
 
-            albumShelf("дискография · \(discography.count)", discography.isEmpty ? info?.albums : discography)
+            albumShelf("дискография \(discography.count)", discography.isEmpty ? info?.albums : discography)
             albumShelf("сборники и участие", info?.alsoAlbums)
 
             if !concerts.isEmpty {
-                Section(header: TerminalLabel(text: "концерты · \(concerts.count)")) {
+                Section(header: TerminalLabel(text: "концерты \(concerts.count)")) {
                     ForEach(concerts) { concert in
                         ConcertRow(concert: concert).terminalRow()
                     }
@@ -360,9 +360,12 @@ struct ArtistView: View {
     }
 
     #if os(macOS)
+    @Environment(\.compactDetail) private var compactDetail
+
     private var macHeader: some View {
         let photos = info?.photos ?? []
         let currentPhoto = photos.indices.contains(photoPage) ? photos[photoPage] : info?.artist.cover?.uri
+        let layout = compactDetail ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 24))
         return ZStack(alignment: .bottomLeading) {
             // Atmospheric blurred full-width backdrop
             if let uri = currentPhoto, let url = CoverURL.make(uri, size: 600) {
@@ -388,7 +391,7 @@ struct ArtistView: View {
                 endPoint: .bottom
             )
 
-            HStack(alignment: .bottom, spacing: 24) {
+            layout {
                 // Crisp circular artist portrait (click for full gallery)
                 ZStack(alignment: .bottom) {
                     CoverImage(uri: currentPhoto, size: 600, corner: 80)
@@ -421,11 +424,12 @@ struct ArtistView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: compactDetail ? .center : .leading, spacing: 12) {
                     if listeners != nil || (info?.artist.likesCount ?? 0) > 0 {
                         HStack(spacing: 12) {
                             if let listeners {
-                                Label("\(Self.compact(listeners)) слушателей за месяц", systemImage: "headphones")
+                                Label(compactDetail ? Self.compact(listeners) : "\(Self.compact(listeners)) слушателей за месяц", systemImage: "headphones")
+                                    .help("Слушателей за месяц")
                             }
                             if let likes = info?.artist.likesCount, likes > 0 {
                                 Label(Self.compact(likes), systemImage: "heart.fill")
@@ -441,11 +445,12 @@ struct ArtistView: View {
 
                     Text(info?.artist.name ?? name)
                         .font(Brand.pageTitle)
+                        .multilineTextAlignment(compactDetail ? .center : .leading)
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .minimumScaleFactor(0.5)
 
-                    ChipFlow(spacing: 8) {
+                    ChipFlow(centered: compactDetail, breakBefore: compactDetail ? 2 : nil, spacing: 8) {
                         Button {
                             Haptics.thump()
                             Task { await playShuffled() }
@@ -512,12 +517,13 @@ struct ArtistView: View {
                 }
                 .padding(.bottom, 4)
 
-                Spacer(minLength: 0)
+                if !compactDetail { Spacer(minLength: 0) }
             }
+            .padding(.top, compactDetail ? 20 : 0)
             .padding(.horizontal, 24)
             .padding(.bottom, 20)
         }
-        .frame(height: 280)
+        .frame(height: compactDetail ? nil : 280)
     }
     #endif
 
@@ -691,7 +697,7 @@ private struct ConcertRow: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                 Text([concert.place, concert.date.map { $0.formatted(date: .omitted, time: .shortened) }]
-                        .compactMap { $0 }.joined(separator: " · ").lowercased())
+                        .compactMap { $0 }.joined(separator: ", ").lowercased())
                     .font(Brand.mono(12))
                     .foregroundStyle(.white.opacity(0.55))
                 if let link = concert.afishaUrl.flatMap(URL.init(string:)) {

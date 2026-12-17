@@ -40,12 +40,18 @@
       render();
       return footer;
     }
-    function queue() {
-      if (!P.current) { body.replaceChildren(h("p", "Очередь пуста")); return; }
-      body.replaceChildren(V.terminalLabel("сейчас"), V.trackRow(P.current, null, () => P.togglePlay()),
-        V.terminalLabel(`далее · ${P.upNext.length}`),
+    function queue(target = body) {
+      if (!P.current) { target.replaceChildren(h("p", "Очередь пуста")); return; }
+      target.replaceChildren(V.terminalLabel("сейчас"), V.trackRow(P.current, null, () => P.togglePlay()),
+        V.terminalLabel(`далее ${P.upNext.length}`),
         ...P.upNext.map((t, i) => V.trackRow(t, i + 1, () => P.jump(P.index + i + 1))));
     }
+    V.openQueue = () => {
+      const content = h("div.content");
+      const close = h("button.sheet-close", { title: "Закрыть", "aria-label": "Закрыть", onclick: () => V.sheet.close() }, V.icon("xmark"));
+      queue(content);
+      V.sheet.open(h("div.sheet-page", close, content), { onClose: V.on("player", () => queue(content)) });
+    };
     function select(id) {
       active = id;
       el.hidden = !id;
@@ -73,7 +79,7 @@
   }
 
   function dock() {
-    const cover = h("button.dock-cover-btn", { title: "Полноэкранный плеер", onclick: () => V.openPlayer() });
+    const cover = h("button.dock-cover-btn", { title: "Открыть плеер", onclick: () => V.openPlayer() });
     const title = h("button.dock-title", { onclick: () => {
       if (P.current?.albumId) V.route.destination("album", { id: P.current.albumId });
     } });
@@ -81,7 +87,7 @@
       const a = P.current?.artistList?.[0];
       if (a) V.route.destination("artist", a);
     } });
-    const replacementBadge = h("span.dock-replacement", { hidden: true, title: "FckCensor · версия без цензуры",
+    const replacementBadge = h("span.dock-replacement", { hidden: true, title: "FckCensor, версия без цензуры",
       role: "img", "aria-label": "FckCensor, версия без цензуры" }, V.icon("lockOpen"));
     const action = (label, icon, fn) => button("dock-icon-btn", label, icon, fn);
     const like = action("Нравится", "heart", () => P.toggleLike(P.current));
@@ -147,12 +153,36 @@
     V.on("likes", render);
     V.on("status", progress);
     render();
-    return h("footer.desktop-dock", h("div.dock-seek", seek, tip),
+    shuffle.classList.add("dock-secondary");
+    repeat.classList.add("dock-secondary");
+    const center = h("div.dock-center", shuffle, transport("Предыдущий", "previous", P.previous), play,
+      transport("Следующий", "next", P.next), repeat);
+    const utilities = h("div.dock-right", V.volumeControl(".dock-vol"), ...switches,
+      action("Мини-плеер", "pip", () => V.toggleMiniPlayer()));
+    const popup = h("div.dock-popup", { popover: "auto" });
+    const more = h("button.dock-icon-btn.dock-more", { title: "Ещё", "aria-label": "Ещё" }, V.icon("ellipsis"));
+    more.popoverTargetElement = popup;
+    const compact = matchMedia("(width < 790px)");
+    const dismiss = () => popup.hidePopover();
+    // Reuse the live controls so volume, shuffle and repeat stay in sync.
+    popup.addEventListener("beforetoggle", e => {
+      if (e.newState === "open") {
+        compact.addEventListener("change", dismiss);
+        popup.append(shuffle, utilities, repeat);
+      } else {
+        compact.removeEventListener("change", dismiss);
+        center.prepend(shuffle);
+        center.append(repeat);
+        more.before(utilities);
+      }
+    });
+    popup.addEventListener("click", e => {
+      if (e.target.closest("button") && !e.target.closest(".dock-vol") && utilities.contains(e.target)) popup.hidePopover();
+    });
+    const dock = h("footer.desktop-dock", h("div.dock-seek", seek, tip),
       h("div.dock-left", cover, h("div.dock-meta", title, h("div.dock-artist-row", artist, replacementBadge)), quick),
-      h("div.dock-middle", h("div.dock-center", shuffle, transport("Предыдущий", "previous", P.previous), play,
-        transport("Следующий", "next", P.next), repeat)),
-      h("div.dock-right", V.volumeControl(".dock-vol"), ...switches,
-        action("Мини-плеер", "pip", () => V.toggleMiniPlayer())));
+      h("div.dock-middle", center), utilities, more, popup);
+    return dock;
   }
 
   // Precision touchpads report horizontal scrolling as wheel events. Keep shelves

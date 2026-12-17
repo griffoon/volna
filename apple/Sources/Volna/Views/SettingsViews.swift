@@ -43,7 +43,7 @@ struct SettingsView: View {
     private static let repoURL = URL(string: "https://github.com/griffoon/volna")!
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.4"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.14.5"
     }
 
     var body: some View {
@@ -55,110 +55,135 @@ struct SettingsView: View {
     }
 
     #if os(macOS)
+    @Environment(\.compactDetail) private var compact
+
     private var macBody: some View {
         HStack(spacing: 0) {
-            // Left settings sidebar (macOS System Settings style)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Настройки")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 18)
-                    .padding(.bottom, 8)
+            if !compact { macSidebar }
+            macPane
+        }
+        .preferredColorScheme(.dark)
+    }
 
-                ForEach(MacSettingsTab.allCases) { tab in
-                    let selected = macTab == tab
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) { macTab = tab }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(selected ? Brand.acid : .white.opacity(0.55))
-                                .frame(width: 18)
-                            Text(tab.rawValue)
-                                .font(.system(size: 13, weight: selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? .white : .white.opacity(0.8))
-                            Spacer()
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 34)
-                        .background(selected ? Brand.acid.opacity(0.15) : .clear, in: .rect(cornerRadius: 8))
-                        .contentShape(.rect)
+    @ViewBuilder private var macSidebar: some View {
+        // Left settings sidebar (macOS System Settings style)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Настройки")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.top, 18)
+                .padding(.bottom, 8)
+
+            ForEach(MacSettingsTab.allCases) { tab in
+                let selected = macTab == tab
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { macTab = tab }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(selected ? Brand.acid : .white.opacity(0.55))
+                            .frame(width: 18)
+                        Text(tab.rawValue)
+                            .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? .white : .white.opacity(0.8))
+                        Spacer()
                     }
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(selected ? Brand.acid.opacity(0.15) : .clear, in: .rect(cornerRadius: 8))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+
+            // Compact account footer in settings sidebar
+            VStack(alignment: .leading, spacing: 6) {
+                Text(session.displayName ?? "Яндекс Аккаунт")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                HStack {
+                    Text(session.hasPlus ? "Плюс активен" : "Без Плюса")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(session.hasPlus ? Brand.acid : .white.opacity(0.45))
+                    Spacer()
+                    Button("Выйти") {
+                        router.destination = nil
+                        dismiss()
+                        session.logout()
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.45))
                     .buttonStyle(.plain)
                 }
-
-                Spacer()
-
-                // Compact account footer in settings sidebar
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(session.displayName ?? "Яндекс Аккаунт")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    HStack {
-                        Text(session.hasPlus ? "Плюс активен" : "Без Плюса")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(session.hasPlus ? Brand.acid : .white.opacity(0.45))
-                        Spacer()
-                        Button("Выйти") {
-                            router.destination = nil
-                            dismiss()
-                            session.logout()
-                        }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.45))
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(12)
-                .background(.white.opacity(0.04), in: .rect(cornerRadius: 10))
-                .padding(.bottom, 12)
             }
-            .padding(.horizontal, 10)
-            .frame(width: 196)
-            .background(Color(white: 0.06))
+            .padding(12)
+            .background(.white.opacity(0.04), in: .rect(cornerRadius: 10))
+            .padding(.bottom, 12)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 196)
+        .background(Color(white: 0.06))
 
-            Divider().overlay(.white.opacity(0.08))
+        Divider().overlay(.white.opacity(0.08))
 
-            // Right settings content pane with round X close button
-            VStack(spacing: 0) {
-                HStack {
+    }
+
+    private var macPane: some View {
+        VStack(spacing: 0) {
+            HStack {
+                if compact {
+                    Picker("Настройки", selection: $macTab) {
+                        ForEach(MacSettingsTab.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 170)
+                    Menu {
+                        Text(session.hasPlus ? "Плюс активен" : "Без Плюса")
+                        Button("Выйти") { dismiss(); session.logout() }
+                    } label: {
+                        Image(systemName: "person.crop.circle")
+                    }
+                    .fixedSize()
+                    .help(session.displayName ?? "Аккаунт")
+                } else {
                     Text(macTab.rawValue)
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.white)
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 28, height: 28)
-                            .background(.white.opacity(0.1), in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    .help("Закрыть (Esc)")
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 16)
-                .padding(.bottom, 10)
-
-                Group {
-                    switch macTab {
-                    case .sound: macSoundTab
-                    case .equalizer: EqualizerView()
-                    case .visualizer: macVisualizerTab
-                    case .about: macAboutTab
-                    }
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 28, height: 28)
+                        .background(.white.opacity(0.1), in: .circle)
                 }
-                .id(macTab)
-                .transition(.opacity)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .buttonStyle(.plain)
+                .keyboardShortcut(.escape, modifiers: [])
+                .help("Закрыть (Esc)")
             }
-            .background(Color(white: 0.085))
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+            .padding(.bottom, 10)
+
+            Group {
+                switch macTab {
+                case .sound: macSoundTab
+                case .equalizer: EqualizerView()
+                case .visualizer: macVisualizerTab
+                case .about: macAboutTab
+                }
+            }
+            .id(macTab)
+            .transition(.opacity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .preferredColorScheme(.dark)
+        .background(Color(white: 0.085))
     }
 
     private var macSoundTab: some View {
@@ -166,7 +191,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 settingsCard(title: "Воспроизведение") {
                     VStack(spacing: 14) {
-                        HStack {
+                        let layout = compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                        layout {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Качество потока")
                                     .font(.system(size: 13, weight: .semibold))
@@ -476,6 +502,8 @@ struct SettingsView: View {
 
 /// Wrapping row layout for chips.
 struct ChipFlow: Layout {
+    var centered = false
+    var breakBefore: Int? = nil
     var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -487,7 +515,7 @@ struct ChipFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in arrange(subviews, width: bounds.width) {
-            var x = bounds.minX
+            var x = centered ? bounds.midX - row.width / 2 : bounds.minX
             for (view, size) in row.items {
                 view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
@@ -504,11 +532,11 @@ struct ChipFlow: Layout {
 
     private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
         var rows: [Row] = [Row()]
-        for view in subviews {
+        for (index, view) in subviews.enumerated() {
             let size = view.sizeThatFits(.unspecified)
             let last = rows[rows.count - 1]
             let nextX = last.items.isEmpty ? size.width : last.width + spacing + size.width
-            if !last.items.isEmpty, nextX > width {
+            if !last.items.isEmpty, nextX > width || index == breakBefore {
                 rows.append(Row(items: [(view, size)], width: size.width, height: size.height))
             } else {
                 rows[rows.count - 1].items.append((view, size))

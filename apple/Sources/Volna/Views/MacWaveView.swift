@@ -7,6 +7,7 @@ struct MacWaveView: View {
     @Environment(Session.self) private var session
     @Environment(PlayerEngine.self) private var player
 
+    let compactWindow: Bool
     let openWaveSettings: () -> Void
     let openFullscreen: () -> Void
     let openArtist: (String, String) -> Void
@@ -26,13 +27,16 @@ struct MacWaveView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let portrait = compactWindow && geometry.size.width < 520
+            let inset: CGFloat = portrait ? 0 : 20
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    heroBanner(width: geometry.size.width - 40)
-                        .padding(.horizontal, 20)
-                    HomeSections()
+                    heroBanner(width: geometry.size.width - inset * 2, portrait: portrait)
+                        .padding(.horizontal, inset)
+                    HomeSections(compactRefresh: portrait, homeVisible: visualizerActive)
                 }
-                .padding(.vertical, 20)
+                .padding(.top, inset)
+                .padding(.bottom, 20)
             }
         }
         .contentMargins(.top, 0, for: .scrollContent)
@@ -45,12 +49,47 @@ struct MacWaveView: View {
 
     // MARK: Hero Banner
 
-    private func heroBanner(width: CGFloat) -> some View {
+    private func waveHeader(compact: Bool) -> some View {
+        // Top status + Wave settings button
+        HStack(spacing: 10) {
+            Text(statusLine)
+                .font(Brand.mono(12, weight: .semibold))
+                .foregroundStyle(Brand.acid)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.55), in: .capsule)
+
+            Spacer(minLength: 8)
+
+            Button(action: openWaveSettings) {
+                HStack(spacing: 6) {
+                    Image(systemName: "slider.horizontal.3")
+                    if !compact { Text("Настроить волну") }
+                }
+                    .font(Brand.mono(12, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.white.opacity(0.1), in: .capsule)
+                    .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel("Настроить волну")
+            .help("Настроить волну")
+        }
+    }
+
+    private func heroBanner(width: CGFloat, portrait: Bool) -> some View {
         let narrow = width < 480
         let compact = width < 650
-        let side: CGFloat = compact ? 124 : 160
+        let side: CGFloat = portrait ? min(208, max(0, width * 0.52)) : (compact ? 124 : 160)
         let layout = narrow ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 20))
         return layout {
+            if portrait { waveHeader(compact: true) }
             // Cover or Wave emblem — clicking opens the fullscreen player
             if let track = player.current {
                 Button(action: openFullscreen) {
@@ -100,41 +139,11 @@ struct MacWaveView: View {
             }
 
             // Controls & metadata
-            VStack(alignment: .leading, spacing: 10) {
-                // Top status + Wave settings button
-                HStack(spacing: 10) {
-                    Text(statusLine)
-                        .font(Brand.mono(12, weight: .semibold))
-                        .foregroundStyle(Brand.acid)
-                        .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.55), in: .capsule)
-
-                    Spacer(minLength: 8)
-
-                    Button(action: openWaveSettings) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "slider.horizontal.3")
-                            if !compact { Text("Настроить волну") }
-                        }
-                            .font(Brand.mono(12, weight: .medium))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(.white.opacity(0.85))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.white.opacity(0.1), in: .capsule)
-                            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .accessibilityLabel("Настроить волну")
-                    .help("Настроить волну")
-                }
+            VStack(alignment: portrait ? .center : .leading, spacing: 10) {
+                if !portrait { waveHeader(compact: compact) }
 
                 // Artist / Headline + Track title
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: portrait ? .center : .leading, spacing: 4) {
                     if let track = player.current {
                         Button {
                             if let artist = track.artists.first {
@@ -268,7 +277,7 @@ struct MacWaveView: View {
                 }
 
                 // Quick character chips
-                if !characters.isEmpty {
+                if !portrait && !characters.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(characters, id: \.name) { option in
@@ -292,7 +301,7 @@ struct MacWaveView: View {
                     }
                 }
             }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: portrait ? .center : .leading)
         }
         .padding(compact ? 16 : 20)
         .frame(minWidth: 0, maxWidth: .infinity)
@@ -325,10 +334,10 @@ struct MacWaveView: View {
                 )
             }
         }
-        .clipShape(.rect(cornerRadius: 18))
+        .clipShape(.rect(cornerRadius: portrait ? 0 : 18))
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(.white.opacity(0.1), lineWidth: 1)
+                .stroke(.white.opacity(portrait ? 0 : 0.1), lineWidth: 1)
         )
         .background(
             MacInteractiveSwipeRegion(
@@ -366,7 +375,7 @@ struct MacWaveView: View {
     private var statusLine: String {
         if player.isLoading { return "Загрузка трека…" }
         let mode = player.isWave || !hasTrack ? "Моя волна" : "Сейчас играет"
-        return hasTrack && !player.isPlaying ? "\(mode) · пауза" : mode
+        return hasTrack && !player.isPlaying ? "\(mode) на паузе" : mode
     }
 
     private func loadCharacters() async {

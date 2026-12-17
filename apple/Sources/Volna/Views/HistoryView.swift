@@ -297,7 +297,7 @@ struct TrackAboutView: View {
                     Button {
                         router.destination = .album(album)
                     } label: {
-                        row("альбом", album.title + (album.year.map { " · \($0)" } ?? ""))
+                        row("альбом", album.title + (album.year.map { " \($0)" } ?? ""))
                     }
                     .buttonStyle(.plain)
                     .terminalRow()

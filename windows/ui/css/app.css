@@ -384,6 +384,9 @@ body.has-sheet .root { border-radius: 18px; }
 .menu-layer { position: fixed; inset: 0; z-index: 60; }
 .menu {
   position: absolute;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   min-width: 250px;
   max-width: 320px;
   padding: 6px;

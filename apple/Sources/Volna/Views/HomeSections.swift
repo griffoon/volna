@@ -3,6 +3,14 @@ import SwiftUI
 /// Everything below the tunnel on the Wave tab: generated playlists, news from followed
 /// artists, new releases and the chart. Sections that fail or come back empty are hidden.
 struct HomeSections: View {
+    var compactRefresh = false
+    var homeVisible = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastRefresh: Date?
+    private static let refreshInterval: TimeInterval = 120
+    private var canRefresh: Bool {
+        homeVisible && scenePhase == .active && session.client != nil
+    }
     @Environment(Session.self) private var session
     @Environment(PlayerEngine.self) private var player
     @State private var generated: [Playlist] = []
@@ -45,14 +53,24 @@ struct HomeSections: View {
                 #endif
                 Spacer()
                 Button {
-                    Haptics.tap(); Task { await reload(); Haptics.success() }
+                    Haptics.tap(); Task { await load(); Haptics.success() }
                 } label: {
-                    Label(loading ? "обновляю…" : "обновить", systemImage: "arrow.clockwise")
+                    let title = loading ? "обновляю…" : "обновить"
+                    Group {
+                        if compactRefresh {
+                            Image(systemName: "arrow.clockwise")
+                                .frame(width: 32, height: refreshHeight)
+                                .accessibilityLabel(title)
+                                .help(title)
+                        } else {
+                            Label(title, systemImage: "arrow.clockwise")
+                                .padding(.horizontal, 12)
+                                .frame(height: refreshHeight)
+                                .overlay(Capsule().stroke(Brand.acid.opacity(0.6), lineWidth: 1))
+                        }
+                    }
                         .font(Brand.mono(12, weight: .bold))
                         .foregroundStyle(Brand.acid)
-                        .padding(.horizontal, 12)
-                        .frame(height: refreshHeight)
-                        .overlay(Capsule().stroke(Brand.acid.opacity(0.6), lineWidth: 1))
                         .symbolEffect(.rotate, value: loading)
                 }
                 .disabled(loading)
@@ -137,7 +155,19 @@ struct HomeSections: View {
         .padding(.bottom, 120)
         #endif
         .buttonStyle(.plain)
-        .task { await load() }
+        .task(id: canRefresh) {
+            guard canRefresh else { return }
+            while !Task.isCancelled {
+                let remaining = Self.refreshInterval + (lastRefresh?.timeIntervalSinceNow ?? -Self.refreshInterval)
+                if remaining > 0 {
+                    try? await Task.sleep(for: .seconds(remaining))
+                } else if loading {
+                    try? await Task.sleep(for: .seconds(1))
+                } else {
+                    await load()
+                }
+            }
+        }
     }
 
     private var collapsed: Set<String> {
@@ -223,13 +253,18 @@ struct HomeSections: View {
     }
 
     private func load() async {
-        guard !loaded, let client = session.client else { return }
+        guard !loading, let client = session.client else { return }
+        loading = true
+        defer {
+            loading = false
+            if !Task.isCancelled { lastRefresh = .now }
+        }
         async let feed = try? client.feed()
         async let releaseIDs = try? client.newReleaseIDs()
         async let chartInfo = try? client.chart()
         async let history = try? client.musicHistory(fullModels: 30)
 
-        if let feed = await feed {
+        if let feed = await feed, !Task.isCancelled {
             generated = feed.generatedPlaylists.filter { $0.ready != false }.compactMap(\.data)
             // Yandex sometimes sends the same block twice («нравится поп? а это слышали?»).
             var seenTitles = Set<String>()
@@ -238,28 +273,22 @@ struct HomeSections: View {
                 .filter { seenTitles.insert(($0.title ?? "").lowercased()).inserted }
                 .prefix(Self.maxEvents))
         }
-        if let ids = await releaseIDs {
-            releases = (try? await client.albums(ids: Array(ids.prefix(Self.maxReleases)))) ?? []
+        if let ids = await releaseIDs, !ids.isEmpty, !Task.isCancelled,
+           let albums = try? await client.albums(ids: Array(ids.prefix(Self.maxReleases))), !Task.isCancelled {
+            releases = albums
             ReleasesFeed.shared.prime(ids: ids, albums: releases)
         }
-        if let info = await chartInfo {
+        if let info = await chartInfo, !Task.isCancelled {
             fullChart = info.entries.compactMap(\.track)
             chart = Array(fullChart.prefix(Self.chartLength))
         }
-        if let history = await history {
+        if let history = await history, !Task.isCancelled {
             var seen = Set<String>()
             recent = history.days.flatMap(\.groups).compactMap { $0.context.flatMap(RecentContext.init) }
                 .filter { seen.insert($0.id).inserted }
                 .prefix(Self.maxRecent).map { $0 }
         }
-        loaded = true
-    }
-
-    private func reload() async {
-        loading = true
-        loaded = false
-        await load()
-        loading = false
+        if !Task.isCancelled { loaded = true }
     }
 }
 

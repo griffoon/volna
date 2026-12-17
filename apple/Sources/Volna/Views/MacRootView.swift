@@ -1,6 +1,11 @@
 #if os(macOS)
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var compactDetail = false
+    @Entry var macSheetWidth: CGFloat = 720
+}
+
 enum MacSection: Hashable {
     case wave
     case search
@@ -228,13 +233,12 @@ struct MacRootView: View {
         }
     }
 
-    private var sidebarPanel: some View {
+    private func sidebarPanel(width: CGFloat = Self.sidebarWidth) -> some View {
         sidebar
-            .frame(width: Self.sidebarWidth)
+            .frame(width: width)
             .background(Color(white: 0.065), in: .rect(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.06), lineWidth: 1))
             .clipShape(.rect(cornerRadius: 14))
-            .transition(.move(edge: .leading).combined(with: .opacity))
     }
 
     private func inspectorPanel(_ tab: MacInspectorTab) -> some View {
@@ -252,6 +256,7 @@ struct MacRootView: View {
     }
 
     private func fullWindowBody(width: CGFloat) -> some View {
+        let compactWindow = width < 790
         let overlaySidebar = width < 960
         let sidebarVisible = overlaySidebar ? drawerOpen : showSidebar
         let overlayInspector = width - (sidebarVisible && !overlaySidebar ? Self.sidebarDelta : 0) < 726
@@ -259,13 +264,11 @@ struct MacRootView: View {
             // Slim native titlebar drag + sidebar toggle + double-click-to-zoom strip (sits flush with traffic lights)
             HStack(spacing: 8) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        if overlaySidebar {
-                            drawerOpen.toggle()
-                            if drawerOpen { inspector = nil }
-                        } else {
-                            showSidebar.toggle()
-                        }
+                    if overlaySidebar {
+                        drawerOpen.toggle()
+                        if drawerOpen { inspector = nil }
+                    } else {
+                        showSidebar.toggle()
                     }
                 } label: {
                     Image(systemName: "sidebar.left")
@@ -281,17 +284,27 @@ struct MacRootView: View {
                 .help(sidebarVisible ? "Скрыть сайдбар (⌃⌘S)" : "Показать сайдбар (⌃⌘S)")
                 .accessibilityLabel(sidebarVisible ? "Скрыть боковую панель" : "Показать боковую панель")
                 .padding(.leading, sidebarButtonCenter.x - 12 - 14)
+                if compactWindow && !path.isEmpty && !drawerOpen {
+                    Button(action: popRoute) {
+                        Image(systemName: "chevron.left")
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Назад (⌘[)")
+                    .accessibilityLabel("Назад")
+                }
 
-                Spacer(minLength: 0)
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture(count: 2) {
+                        (hostWindow ?? NSApp.keyWindow ?? NSApp.mainWindow)?.zoom(nil)
+                    }
             }
             .frame(height: sidebarButtonCenter.y * 2)
-            .contentShape(.rect)
-            .onTapGesture(count: 2) {
-                (hostWindow ?? NSApp.keyWindow ?? NSApp.mainWindow)?.zoom(nil)
-            }
 
             HStack(spacing: Self.sidebarSpacing) {
-                if !overlaySidebar && showSidebar { sidebarPanel }
+                if !overlaySidebar && showSidebar { sidebarPanel() }
 
                 GeometryReader { geo in
                     let width = max(geo.size.width, 1)
@@ -299,7 +312,7 @@ struct MacRootView: View {
                     ZStack(alignment: .topLeading) {
                         navigationLayer(top: path.isEmpty, visible: path.count <= 1,
                                         dim: 1 - progress, offset: -48 * (1 - progress)) {
-                            detailContent.id(section)
+                            detailContent(compactWindow: compactWindow).id(section)
                         }
 
                         ForEach(Array(path.enumerated()), id: \.offset) { index, route in
@@ -308,13 +321,14 @@ struct MacRootView: View {
                                             dim: 1 - progress, offset: -48 * (1 - progress)) {
                                 routeView(route)
                                     .id(route)
-                                    .overlay(alignment: .topLeading) { backButton }
+                                    .overlay(alignment: .topLeading) { if !compactWindow { backButton } }
                             }
                             .offset(x: top ? backDragX : 0)
                             .transition(.move(edge: .trailing))
                             .zIndex(Double(index + 1))
                         }
                     }
+                    .environment(\.compactDetail, width < 580)
                     .background {
                         MacInteractiveSwipeRegion(
                             yieldToHorizontalScroll: true,
@@ -335,21 +349,35 @@ struct MacRootView: View {
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .trailing) {
                 if overlayInspector, let tab = inspector {
-                    Color.black.opacity(0.5).onTapGesture { inspector = nil }
-                    inspectorPanel(tab)
+                    ZStack(alignment: .trailing) {
+                        Color.black.opacity(0.5).onTapGesture { inspector = nil }
+                        inspectorPanel(tab)
+                    }
+                    .clipShape(.rect(cornerRadius: 14))
                 }
             }
             .overlay(alignment: .leading) {
-                if overlaySidebar && drawerOpen {
-                    Color.black.opacity(0.5).onTapGesture { drawerOpen = false }
-                    sidebarPanel
+                if overlaySidebar {
+                    // Keep the drawer laid out between taps, including its scroll position.
+                    let panelWidth = min(288, max(0, width - 24) * 0.8)
+                    ZStack(alignment: .leading) {
+                        Color.black.opacity(drawerOpen ? 0.62 : 0)
+                            .onTapGesture { drawerOpen = false }
+                        sidebarPanel(width: panelWidth)
+                            .shadow(color: .black.opacity(0.4), radius: 12, x: 6)
+                            .offset(x: drawerOpen ? 0 : -panelWidth - 32)
+                    }
+                    .clipShape(.rect(cornerRadius: 14))
+                    .allowsHitTesting(drawerOpen)
+                    .accessibilityHidden(!drawerOpen)
+                    .animation(.easeOut(duration: 0.11), value: drawerOpen)
                 }
             }
             .onChange(of: overlaySidebar) { _, _ in drawerOpen = false }
             .onChange(of: inspector) { _, tab in if tab != nil { drawerOpen = false } }
 
             MacPlayerDock(
-                compact: width < 790,
+                compact: compactWindow,
                 inspector: $inspector,
                 openMiniPlayer: { toggleMiniPlayer(true) },
                 openFullscreen: { withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) { showIdle = true } },
@@ -375,10 +403,14 @@ struct MacRootView: View {
         .sheet(item: $sheetDestination) { dest in
             if case .settings = dest {
                 SettingsView()
-                    .frame(width: 680, height: 500)
+                    .environment(\.compactDetail, width < 704)
+                    .frame(width: min(680, width - 24), height: 500)
+                    .presentationSizing(.fitted)
             } else {
                 DestinationView(destination: dest)
-                    .frame(minWidth: 500, minHeight: 540)
+                    .environment(\.compactDetail, width < 574)
+                    .frame(width: min(550, width - 24), height: 540)
+                    .presentationSizing(.fitted)
             }
         }
         .alert("Новый плейлист", isPresented: $showCreatePlaylist) {
@@ -463,7 +495,7 @@ struct MacRootView: View {
             if isEmpty { resetBackSwipe() }
         }
         .onChange(of: showIdle) { _, isShowing in
-            if isShowing { resetBackSwipe() }
+            if isShowing { drawerOpen = false; resetBackSwipe() }
         }
         .onChange(of: sheetDestination?.id) { _, destination in
             if destination != nil { resetBackSwipe() }
@@ -487,7 +519,7 @@ struct MacRootView: View {
                         sidebarItem("Коллекция", symbol: "music.note.square.stack", value: .library)
                     }
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text("ПЛЕЙЛИСТЫ")
                                 .font(Brand.mono(11, weight: .semibold))
@@ -633,10 +665,11 @@ struct MacRootView: View {
     // MARK: Detail Content
 
     @ViewBuilder
-    private var detailContent: some View {
+    private func detailContent(compactWindow: Bool) -> some View {
         switch section {
         case .wave:
             MacWaveView(
+                compactWindow: compactWindow,
                 openWaveSettings: { sheetDestination = .waveSettings },
                 openFullscreen: { withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) { showIdle = true } },
                 openArtist: { id, name in push(.artist(id: id, name: name)) },
@@ -809,6 +842,7 @@ struct MacPlayerDock: View {
     let openAlbum: (Album) -> Void
 
     @State private var scrubbing: Double?
+    @State private var showUtilities = false
     @State private var seekHovered = false
     @State private var coverHovered = false
     @State private var hoverX: CGFloat?
@@ -873,7 +907,7 @@ struct MacPlayerDock: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Brand.acid)
                                 .fixedSize()
-                                .help("FckCensor · версия без цензуры")
+                                .help("FckCensor, версия без цензуры")
                                 .accessibilityLabel("FckCensor, версия без цензуры")
                         }
                     }
@@ -1001,6 +1035,7 @@ struct MacPlayerDock: View {
             if compact { shuffleButton }
             ForEach(MacInspectorTab.allCases) { tab in
                 Button {
+                    showUtilities = false
                     withAnimation(.snappy) {
                         inspector = (inspector == tab) ? nil : tab
                     }
@@ -1033,7 +1068,10 @@ struct MacPlayerDock: View {
             }
 
             if compact { repeatButton }
-            Button(action: openMiniPlayer) {
+            Button {
+                showUtilities = false
+                openMiniPlayer()
+            } label: {
                 Image(systemName: "pip.enter")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.65))
@@ -1048,13 +1086,23 @@ struct MacPlayerDock: View {
     var body: some View {
         Group {
             if compact {
-                VStack(spacing: 6) {
-                    HStack(spacing: 8) {
-                        metadata
-                        transport
+                HStack(spacing: 6) {
+                    metadata
+                    transport
+                    Button { showUtilities.toggle() } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .bold))
+                            .frame(width: 28, height: 32)
+                            .contentShape(Rectangle())
                     }
-                    utilities
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Ещё")
+                    .help("Очередь, текст и управление звуком")
+                    .popover(isPresented: $showUtilities, arrowEdge: .top) {
+                        utilities.frame(width: 288).padding(10)
+                    }
                 }
+                .onDisappear { showUtilities = false }
             } else {
                 HStack(spacing: 16) {
                     metadata
@@ -1065,7 +1113,7 @@ struct MacPlayerDock: View {
         }
             .padding(.horizontal, compact ? 10 : 16)
             .padding(.top, 4)
-            .frame(height: compact ? 106 : 68)
+            .frame(height: 68)
             .background(Color(white: 0.075), in: .rect(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.07), lineWidth: 1))
             .overlay(alignment: .top) {
@@ -1264,6 +1312,7 @@ struct MacInspectorPanel: View {
 // MARK: - Share Menu
 
 struct MacTrackShareMenu: View {
+    @Environment(\.macSheetWidth) private var sheetWidth
     let track: Track
     var size: CGFloat = 34
     var iconSize: CGFloat = 14
@@ -1316,7 +1365,7 @@ struct MacTrackShareMenu: View {
         .help("Поделиться")
         .sheet(isPresented: $showCard) {
             ShareCardSheet(track: track)
-                .frame(minWidth: 460, minHeight: 580)
+                .frame(width: min(sheetWidth, 460), height: 560)
         }
     }
 }

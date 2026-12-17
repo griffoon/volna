@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct MacWhatsNewView: View {
+    @Environment(\.macSheetWidth) private var sheetWidth
     @Environment(\.dismiss) private var dismiss
 
     static var version: String {
@@ -55,7 +56,7 @@ struct MacWhatsNewView: View {
             }
         }
         .padding(24)
-        .frame(width: 520)
+        .frame(width: min(sheetWidth, 520))
     }
 }
 #endif

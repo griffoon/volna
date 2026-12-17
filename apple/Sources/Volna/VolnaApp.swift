@@ -14,6 +14,7 @@ public struct VolnaApp: App {
     @State private var musicLinksReady = false
     @State private var showsWhatsNew = false
     @State private var updater = MacUpdater()
+    @State private var sheetWidth: CGFloat = 336
     @AppStorage(MacUpdater.automaticKey) private var checksForUpdates = true
     @AppStorage("lastSeenMacVersion") private var lastSeenMacVersion = ""
     #endif
@@ -80,6 +81,10 @@ public struct VolnaApp: App {
             .sheet(isPresented: $showsWhatsNew) {
                 MacWhatsNewView()
                     .onAppear { lastSeenMacVersion = MacWhatsNewView.version }
+            }
+            .environment(\.macSheetWidth, sheetWidth)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                sheetWidth = max(320, $0 - 24)
             }
             .onChange(of: session.isLoggedIn) { _, signedIn in
                 if !signedIn {

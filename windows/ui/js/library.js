@@ -221,7 +221,7 @@
       return loader(() => V.invoke("album", { id }), ({ album, tracks }) => h("div.content",
         V.collectionHeader({
           kind: "Альбом", title: album.title,
-          subtitle: [album.artists, album.year].filter(Boolean).join(" · "), cover: album.cover,
+          subtitle: [album.artists, album.year].filter(Boolean).join(", "), cover: album.cover,
           play: () => P.play(tracks), shuffle: () => P.play(shuffled(tracks)),
         }),
         h("div.chip-row", V.collectionAction("like", "album", album), V.collectionAction("pin", "album", album),
@@ -314,7 +314,7 @@
     function renderStats() {
       const parts = [`${P.likedTracks.length} трк`];
       if (playlists.length) parts.push(`${playlists.length} плейл.`);
-      stats.textContent = parts.join(" · ");
+      stats.textContent = parts.join(", ");
     }
 
     V.libraryLoad = async () => {
@@ -322,7 +322,7 @@
       try {
         playlists = await V.invoke("playlists");
         V.emit("playlists", playlists);
-        gridLabel.textContent = `Плейлисты · ${playlists.length}`;
+        gridLabel.textContent = `Плейлисты ${playlists.length}`;
         grid.replaceChildren(...playlists.map(V.playlistStack), newTile);
       } catch (error) {
         grid.replaceChildren(V.errorBanner(String(error), V.libraryLoad));

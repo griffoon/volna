@@ -24,7 +24,7 @@
       onclick: () => V.openWaveSettings(),
     }, V.icon("sliders"), h("span.action-label", "Настроить волну"));
 
-    const coverHost = h("div.hero-cover-wrap", { title: "Открыть полноэкранный плеер" },
+    const coverHost = h("div.hero-cover-wrap", { title: "Открыть плеер" },
       V.coverDeck({ onTap: () => V.openPlayer() }),
       h("div.cover-expand-hover", V.icon("expand")));
 
@@ -89,7 +89,7 @@
     function render() {
       const track = P.current;
       const mode = P.isWave || !track ? MY_WAVE : "Сейчас играет";
-      badge.textContent = P.isLoading ? "Загрузка трека…" : track && !P.isPlaying ? `${mode} · пауза` : mode;
+      badge.textContent = P.isLoading ? "Загрузка трека…" : track && !P.isPlaying ? `${mode} на паузе` : mode;
 
       artistBtn.textContent = track?.artistList?.[0]?.name || track?.artists || MY_WAVE;
       trackBtn.textContent = track ? V.fullTitle(track) : "Нажми «Слушать», чтобы запустить поток";

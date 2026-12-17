@@ -43,8 +43,8 @@ sed \
 /usr/libexec/PlistBuddy -c "Add :CFBundlePackageType string APPL" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string Volna" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.griffoon.volna" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 0.14.4" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 18" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 0.14.5" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 19" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 26.0" "$PAYLOAD_APP/Info.plist" 2>/dev/null || true
 
 (

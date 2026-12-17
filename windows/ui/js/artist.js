@@ -69,7 +69,7 @@
         h("div.concert-month", valid ? date.toLocaleDateString("ru-RU", { month: "short" }).replace(".", "") : "")),
       h("div.concert-text",
         h("div.concert-city", concert.city || concert.title || "Концерт"),
-        h("div.concert-place", [concert.place, time].filter(Boolean).join(" · ").toLowerCase()),
+        h("div.concert-place", [concert.place, time].filter(Boolean).join(", ").toLowerCase()),
         concert.afishaUrl ? h("button.link-acid", { onclick: () => V.invoke("open_url", { url: concert.afishaUrl }).catch((e) => V.emit("error", String(e))) }, "билеты на афише ›") : null));
   }
 
@@ -139,9 +139,9 @@
       h("div.content.artist-body",
         V.terminalLabel("об артисте"), bio,
         ...section("популярное", popular.length ? V.trackList(popular.slice(0, 10), { numbered: true }) : null),
-        ...section(`дискография · ${albums.length}`, albums.length ? V.shelf(albums.map(V.albumCard)) : null),
+        ...section(`дискография ${albums.length}`, albums.length ? V.shelf(albums.map(V.albumCard)) : null),
         ...section("сборники и участие", alsoAlbums.length ? V.shelf(alsoAlbums.map(V.albumCard)) : null),
-        ...section(`концерты · ${concerts.length}`, concerts.length ? h("div", concerts.map(concertRow)) : null),
+        ...section(`концерты ${concerts.length}`, concerts.length ? h("div", concerts.map(concertRow)) : null),
         ...section("похожие", similar.length ? V.shelf(similar.slice(0, 15).map(V.artistCard)) : null),
         ...section("профили", links.length ? h("div", links.map((link) =>
           h("button.panel-row.profile-row", { onclick: () => V.invoke("open_url", { url: link.url }).catch((e) => V.emit("error", String(e))) },

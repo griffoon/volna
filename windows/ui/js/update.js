@@ -90,8 +90,8 @@
     if (!offer) return;
     const mb = (offer.size / 1048576).toFixed(1);
     text.textContent = offer.version === offer.current
-      ? `Можно установить Волну ${offer.version} · ${mb} МБ`
-      : `Доступна ${offer.version} (у тебя ${offer.current}) · ${mb} МБ`;
+      ? `Можно установить Волну ${offer.version} ${mb} МБ`
+      : `Доступна ${offer.version} (у тебя ${offer.current}) ${mb} МБ`;
     goBtn.textContent = offer.portable ? "установить" : "обновить";
   }
   function openOfferNotes() {

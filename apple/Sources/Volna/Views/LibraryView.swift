@@ -96,7 +96,7 @@ struct LibraryView: View {
         var parts = ["\(session.likedRefs.count) трк"]
         if !playlists.isEmpty { parts.append("\(playlists.count) плейл.") }
         if !session.pins.isEmpty { parts.append("\(session.pins.count) закрепл.") }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 
     // MARK: Pins and presaves as CDs
@@ -127,7 +127,7 @@ struct LibraryView: View {
 
     private var playlistGrid: some View {
         VStack(alignment: .leading, spacing: 14) {
-            TerminalLabel(text: "плейлисты · \(playlists.count)").padding(.horizontal, 20)
+            TerminalLabel(text: "плейлисты \(playlists.count)").padding(.horizontal, 20)
             #if os(macOS)
             let cols = [GridItem(.adaptive(minimum: Brand.cardSide, maximum: 164), spacing: 14, alignment: .top)]
             #else
@@ -959,7 +959,7 @@ struct AlbumView: View {
                         kind: "Альбом",
                         title: album.title,
                         subtitle: [album.artists?.map(\.name).joined(separator: ", "), album.year.map(String.init)]
-                            .compactMap { $0 }.joined(separator: " · "),
+                            .compactMap { $0 }.joined(separator: ", "),
                         coverURI: album.coverUri
                     ) {
                         player.play(tracks)
@@ -1016,28 +1016,33 @@ struct AlbumView: View {
     }
 
     #if os(macOS)
+    @Environment(\.compactDetail) private var compactDetail
+
     private var macAlbumHeader: some View {
         let liked = session.isLiked(album: album)
+        let layout = compactDetail ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 20))
         return VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .bottom, spacing: 20) {
+            layout {
                 CoverImage(uri: album.coverUri, size: 600, corner: 16)
                     .frame(width: 152, height: 152)
                     .shadow(color: .black.opacity(0.55), radius: 22, y: 10)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Альбом" + (album.year.map { " · \($0)" } ?? ""))
+                VStack(alignment: compactDetail ? .center : .leading, spacing: 10) {
+                    Text("Альбом" + (album.year.map { " \($0)" } ?? ""))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Brand.acid)
 
                     Text(album.title)
                         .font(Brand.pageTitle)
+                        .multilineTextAlignment(compactDetail ? .center : .leading)
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
 
                     artistLinks
+                        .defaultScrollAnchor(compactDetail ? .center : .leading, for: .alignment)
 
-                    ChipFlow(spacing: 8) {
+                    ChipFlow(centered: compactDetail, breakBefore: compactDetail ? 1 : nil, spacing: 8) {
                         Button {
                             player.play(tracks)
                         } label: {
@@ -1107,12 +1112,12 @@ struct AlbumView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: compactDetail ? .center : .leading)
             }
 
             upcomingBanner
         }
-        .padding(.top, 28)
+        .padding(.top, compactDetail ? 0 : 28)
     }
     #endif
 
